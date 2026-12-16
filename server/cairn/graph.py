@@ -346,7 +346,19 @@ class Tx:
                     self.update(self.fact_by_id(n), "contradict", {"truth": "contradicted"})
             if rel["dependency"]:
                 self.recompute.add(s)
+        else:
+            self.same_link(op, s, rel["name"], d, {"note": op.get("note"), "valid_from": vf, "valid_to": vt})
         return {"link": [op["src"], rel["name"], op["dst"]], "existing": not e}
+
+    def same_link(self, op, s, rel, d, asked):
+        """Repeating a link is harmless. New details for one that exists would be lost without a word, so they are refused."""
+        old = self.c.execute("SELECT note, valid_from, valid_to FROM kg.edge WHERE closed_by IS NULL AND (src, rel, dst) = (%s,%s,%s)", (s, rel, d)).fetchone()
+        new = {k: v for k, v in asked.items() if v is not None and v != old[k]}
+        if new:
+            show = lambda v: f"{v.astimezone(dt.timezone.utc):%Y-%m-%dT%H:%MZ}" if isinstance(v, dt.datetime) else repr(v)
+            has = ", ".join(f"{k} {show(old[k])}" if old[k] is not None else f"no {k}" for k in new)
+            raise Conflict(f"{op['src']} {rel} {op['dst']} is already linked, with {has}. To keep it, leave out {' and '.join(new)}; to change it, put op "
+                           f"\"unlink\" and then op \"link\" with all details in one task. Nothing was written")
 
     def reaches(self, a, b):
         return bool(self.c.execute("""WITH RECURSIVE w(id) AS (SELECT %s::bigint UNION SELECT e.dst FROM w JOIN kg.edge e

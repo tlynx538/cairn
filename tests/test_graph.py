@@ -529,3 +529,40 @@ def test_a_long_note_is_kept_but_the_writer_is_told(store):
     r = db.record(A, "remarks", long, "u", None); assert "its own typed fact" in r["warning"] and facts()["remarks"]["value"] == long.strip()
     out = graph.commit([{"op": "revise", "fact": f"{A}/remarks", "expected_version": ver("remarks"), "value": "Split into ask.* facts."}], "u")
     assert "warning" not in out["results"][0]
+
+
+# ---------- details of a link that already exists
+def edges(rel):
+    with db.connect() as c:
+        return c.execute("SELECT note, (valid_to AT TIME ZONE 'UTC')::date::text AS until, closed_by IS NULL AS current FROM kg.edge WHERE rel=%s ORDER BY id", (rel,)).fetchall()
+
+
+def test_new_details_for_an_existing_link_are_refused_not_dropped(store):
+    add("a"); add("b"); op = {"op": "link", "src": f"fact:{A}/a", "rel": "BLOCKS", "dst": f"fact:{A}/b"}
+    graph.commit([{**op, "note": "why", "valid_to": "2099-01-01"}], "u"); before = written()
+    for new, says in (({"note": "other"}, "note 'why'"), ({"valid_to": "2098-01-01"}, "valid_to 2099-01-01T00:00Z"), ({"valid_from": "2020-01-01"}, "no valid_from")):
+        with pytest.raises(Conflict, match=says):
+            graph.commit([{"op": "assert", "entity": A, "key": "other", "value": "x"}, {**op, **new}], "u")
+    assert written() == before and edges("BLOCKS") == [{"note": "why", "until": "2099-01-01", "current": True}]
+
+
+def test_repeating_a_link_is_harmless(store):
+    add("a"); add("b"); op = {"op": "link", "src": f"fact:{A}/a", "rel": "BLOCKS", "dst": f"fact:{A}/b", "note": "why", "valid_from": "2020-01-01", "valid_to": "2099-01-01"}
+    graph.commit([op], "u")
+    for same in (op, {k: op[k] for k in ("op", "src", "rel", "dst")}, {**op, "note": None}):
+        assert graph.commit([same], "u")["results"][0]["existing"]
+    assert len(edges("BLOCKS")) == 1
+
+
+def test_link_details_change_in_one_task_and_the_old_link_stays_in_history(store):
+    add("a"); add("b"); op = {"op": "link", "src": f"fact:{A}/a", "rel": "BLOCKS", "dst": f"fact:{A}/b"}
+    graph.commit([op], "u"); graph.commit([{**op, "op": "unlink", "reason": "now dated"}, {**op, "note": "why", "valid_to": "2099-01-01"}], "u")
+    assert edges("BLOCKS") == [{"note": None, "until": None, "current": False}, {"note": "why", "until": "2099-01-01", "current": True}]
+
+
+def test_a_second_reason_for_the_same_contradiction_is_refused(store):
+    add("a"); add("b"); graph.commit([{"op": "contradict", "a": f"{A}/a", "b": f"{A}/b", "reason": "mail against list"}], "u")
+    graph.commit([{"op": "contradict", "a": f"{A}/b", "b": f"{A}/a"}], "u")  # the same pair, in either order
+    with pytest.raises(Conflict, match="mail against list"):
+        graph.commit([{"op": "contradict", "a": f"{A}/b", "b": f"{A}/a", "reason": "another"}], "u")
+    assert len(edges("CONTRADICTS")) == 1
