@@ -437,8 +437,95 @@ def test_long_documents_do_not_crowd_out_facts(store):
 def test_record_contract(store):
     r1 = db.record(A, "open_asks", "one", "alice", None, MAIL); r2 = db.record(A, "open_asks", "two", "bob", r1["id"])
     assert r1["supersedes_id"] is None and r2["supersedes_id"] == r1["id"]
-    for bad in (None, r1["id"]):
-        with pytest.raises(Conflict, match="head of"):
+    for bad, says in ((None, f"expected_head {r2['id']}"), (r1["id"], "head of")):
+        with pytest.raises(Conflict, match=says):
             db.record(A, "open_asks", "x", "alice", bad)
     st = db.get_state(A); assert st[0]["recorded_by"] == "bob" and {"id", "key", "value", "data", "recorded_at", "recorded_by", "sources", "supersedes_id"} <= set(st[0])
     assert "repeats" in db.record(A, "open_asks", "three. Earlier: " + "two " * 60, "a", r2["id"]).get("warning", "repeats")
+
+
+# ---------- fields an operation does not use
+def written():
+    return n("SELECT count(*) FROM kg.event"), n("SELECT count(*) FROM facts"), n("SELECT count(*) FROM kg.support"), n("SELECT count(*) FROM kg.node"), n("SELECT event_id FROM kg.head")
+
+
+@pytest.mark.parametrize("field, says", [("value", "use revise to change text"), ("data", "use revise to change data")])
+def test_set_refuses_text_and_stores_nothing(store, field, says):
+    ask("ask.x", "budget"); before = written()
+    with pytest.raises(Invalid, match=says):
+        graph.commit([{"op": "assert", "entity": A, "key": "other", "value": "fine on its own"},
+                      {"op": "set", "fact": f"{A}/ask.x", "expected_version": ver("ask.x"), "state": "done", field: "lost", "sources": MAIL}], "u")
+    assert written() == before and facts()["ask.x"]["state"] == "open"
+
+
+def full_ops():
+    """Every operation with every field it documents. Built in order: later ones use what earlier ones wrote."""
+    when = {"occurred_at": "2026-12-15T09:00:00Z", "valid_from": "2026-12-01", "valid_to": "2099-01-01"}
+    state = {"type": "action", "state": "open", "waiting_on": "them", "owner": "alice", "topic": "budget", "due_on": "2026-12-20", **when}
+    f = f"{A}/full"
+    return [lambda: {"op": "assert", "entity": A, "key": "full", "value": "one", "data": {"a": 1}, "sources": MAIL, "depends_on": [f"{A}/base"], "verified": True, **state},
+            lambda: {"op": "assert", "entity": A, "key": "ruled", "value": "pending", "type": "conclusion", "rule": "all_closed", "depends_on": [f]},
+            lambda: {"op": "revise", "fact": f, "expected_version": ver("full"), "value": "two", "data": {"a": 2}, "sources": MAIL, "verified": True, "reason": "r", **state},
+            lambda: {"op": "revise", "fact": f, "expected_head": facts()["full"]["id"], "value": "three"},
+            lambda: {"op": "set", "fact": f, "expected_version": ver("full"), "sources": MAIL, "reason": "r", **state, "state": "done"},
+            lambda: {"op": "set", "fact": f, "expected_head": facts()["full"]["id"], "state": "open"},
+            lambda: {"op": "verify", "fact": f, "expected_version": ver("full"), "sources": MAIL},
+            lambda: {"op": "contradict", "a": f, "b": f"{A}/base", "reason": "r"},
+            lambda: {"op": "unlink", "src": f"fact:{f}", "rel": "CONTRADICTS", "dst": f"fact:{A}/base", "reason": "r"},
+            lambda: {"op": "link", "src": f"fact:{f}", "rel": "RELATED_TO", "dst": f"fact:{A}/base", "note": "n", "valid_from": "2026-12-01", "valid_to": "2099-01-01"},
+            lambda: {"op": "unlink", "src": f"fact:{f}", "rel": "RELATED_TO", "dst": f"fact:{A}/base", "note": "n"},
+            lambda: {"op": "retract", "fact": f, "expected_version": ver("full"), "reason": "r", "sources": MAIL},
+            lambda: {"op": "evidence", "ref": "m2@x", "kind": "email", "responds_to": "m1@acme.example", "note": "n"},
+            lambda: {"op": "episode", "task": "t", "summary": "s", "entities": [A], "refs": MAIL},
+            lambda: {"op": "document", "ref": "d1", "kind": "doc", "entity": A, "title": "t", "content": "c", "sources": MAIL}]
+
+
+def test_documented_fields_work_and_a_misspelled_one_fails_on_every_operation(store):
+    add("base"); seen = set()
+    for make in full_ops():
+        op = make(); before = written()
+        with pytest.raises(Invalid, match="does not take 'sorces'; "):
+            graph.commit([{**op, "sorces": MAIL}], "u")
+        assert written() == before, op["op"]
+        graph.commit([op], "u"); seen.add(op["op"])
+    assert seen == set(graph.OPS) == set(graph.ALLOWED)
+
+
+def test_misspelled_field_names_the_right_one(store):
+    with pytest.raises(Invalid, match="operation 2: assert does not take 'waiting'; did you mean waiting_on"):
+        graph.commit([{"op": "evidence", "ref": "m"}, {"op": "assert", "entity": A, "key": "k", "value": "v", "waiting": "them"}], "u")
+
+
+@pytest.mark.parametrize("sent", [{}, {"expected_version": 925}, {"expected_head": 1}])
+def test_assert_on_an_existing_fact_says_what_to_call_next(store, sent):
+    import re
+    add("status", "old"); add("noise")
+    with pytest.raises(Conflict) as e:
+        graph.commit([{"op": "assert", "entity": A, "key": "status", "value": "new", **sent}], "u")
+    told = str(e.value); assert "already exists" in told and "not None" not in told
+    fact, version = re.search(r'op "revise" with fact "([^"]+)" and expected_version (\d+)', told).groups()  # nothing but the message is used
+    graph.commit([{"op": "revise", "fact": fact, "expected_version": int(version), "value": "new"}], "u")
+    assert facts()["status"]["value"] == "new"
+
+
+def test_assert_of_a_new_fact_takes_no_version(store):
+    before = written()
+    with pytest.raises(Invalid, match="does not exist now"):
+        graph.commit([{"op": "assert", "entity": A, "key": "k", "value": "v", "expected_version": 5}], "u")
+    assert written() == before
+    graph.commit([{"op": "assert", "entity": A, "key": "k", "value": "v", "expected_head": None}], "u")
+
+
+def test_a_retry_of_a_task_written_before_the_check_still_answers(store, monkeypatch):
+    op = {"op": "assert", "entity": A, "key": "k", "value": "v", "note": "ignored by older servers"}
+    with monkeypatch.context() as m:
+        m.setattr(graph, "check_fields", lambda ops: None)
+        first = graph.commit([op], "u", idempotency_key="m1")
+    assert graph.commit([op], "u", idempotency_key="m1")["event_id"] == first["event_id"]
+
+
+def test_a_long_note_is_kept_but_the_writer_is_told(store):
+    long = "one request after another. " * 40
+    r = db.record(A, "remarks", long, "u", None); assert "its own typed fact" in r["warning"] and facts()["remarks"]["value"] == long.strip()
+    out = graph.commit([{"op": "revise", "fact": f"{A}/remarks", "expected_version": ver("remarks"), "value": "Split into ask.* facts."}], "u")
+    assert "warning" not in out["results"][0]

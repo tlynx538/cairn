@@ -95,6 +95,8 @@ def test_the_whole_path(api):
     assert {s["ref"]: s["state"] for s in api(viewer, "state_at", entity=P, at_event=c["event_id"])}[f"{P}/ask.access"] == "open"
     assert len(api(viewer, "task_outcome", task="t-1")["events"]) == 1 and api(viewer, "check_sources", refs=["m3@example.com", "no@x"])["unknown"] == ["no@x"]
     assert "invalid" in api(alice, "commit_task", ops=[{"op": "explode"}])
+    lost = api(alice, "commit_task", ops=[{"op": "set", "fact": f"{P}/deadline", "expected_version": 2, "value": "lost"}])
+    assert "use revise to change text" in lost and "Nothing was written" in lost
 
     d = api(alice, "add_document", title="Notes", content="A long note about lanterns", entity=P); assert api(viewer, "get_document", ref=d["ref"])["content"] == "A long note about lanterns"
     for _ in range(50):  # a new store builds its own index, without a command
@@ -148,3 +150,15 @@ def test_the_vocabulary_belongs_to_the_installation(store, tmp_path, monkeypatch
     assert retrieval.check_sources(["radio:ch4", "radio:ch5", "radio:ch6", "ch4"]) == {"known": ["radio:ch4", "radio:ch5"], "unknown": ["radio:ch6", "ch4"]}
     assert {"src": "evidence:radio:ch5", "rel": "RESPONDS_TO", "dst": "evidence:radio:ch4"} in retrieval.context("evidence:radio:ch5")["relationships"]
     assert retrieval.named_entity(db.connect(), "what about mount fable?") == "volcano:mount-fable"
+
+
+def test_a_wrong_operation_is_not_counted_as_a_conflict(store):
+    from cairn import graph
+    add = {"op": "assert", "entity": P, "key": "k", "value": "v"}; graph.commit([add], "u")
+    for op in (add, {"op": "revise", "fact": f"{P}/k", "expected_version": 99, "value": "w"}):
+        with pytest.raises(db.Conflict) as e:
+            graph.commit([op], "u")
+        db.log_call("u", "commit_task", 1, False, f"ToolError: conflict: {e.value}")
+    db.log_call("u", "commit_task", 1, False, f"ToolError: conflict: head of {P}/k is 7, not None; re-read with get_state/history and retry")
+    with db.connect() as c:
+        assert [r["error_type"] for r in c.execute("SELECT error_type FROM mon.calls ORDER BY called_at")] == ["fact exists, use revise", "conflict", "fact exists, use revise"]

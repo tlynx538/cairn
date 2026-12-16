@@ -247,8 +247,10 @@ CREATE TABLE IF NOT EXISTS kg.counter (name text PRIMARY KEY, n bigint NOT NULL 
 -- The monitoring role reads schema mon and nothing else: no entity names, keys, texts, message-ids, task names or error messages.
 CREATE TABLE IF NOT EXISTS kg.metric (name text PRIMARY KEY, n double precision NOT NULL, at timestamptz NOT NULL DEFAULT now());  -- last result of slow checks, backup time
 CREATE SCHEMA IF NOT EXISTS mon;
+-- 'fact exists': assert used where revise was meant (the second pattern is the wording of version 0.1.0). Only 'conflict' is two writers meeting.
 CREATE OR REPLACE VIEW mon.calls AS SELECT called_at, user_name, tool, duration_ms, ok, result_chars,
-  CASE WHEN ok THEN NULL WHEN error LIKE '%conflict:%' THEN 'conflict' WHEN error LIKE '%invalid:%' THEN 'invalid input' WHEN error LIKE '%scope%' THEN 'no permission' ELSE 'other' END AS error_type
+  CASE WHEN ok THEN NULL WHEN error LIKE '%conflict: % already exists, at version %' OR error LIKE '%conflict: head of % is %, not None%' THEN 'fact exists, use revise'
+       WHEN error LIKE '%conflict:%' THEN 'conflict' WHEN error LIKE '%invalid:%' THEN 'invalid input' WHEN error LIKE '%scope%' THEN 'no permission' ELSE 'other' END AS error_type
   FROM public.tool_calls;
 CREATE OR REPLACE VIEW mon.writes AS
   SELECT recorded_at AS at, recorded_by AS user_name, 'fact revision' AS what FROM public.facts

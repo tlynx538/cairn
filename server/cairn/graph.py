@@ -7,6 +7,7 @@ Text lives once, in public.facts (revisions), public.episodes and kg.document. T
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import hashlib
 import json
 import re
@@ -168,6 +169,14 @@ class Tx:
         if typ != "note" and (len(value) > MAX_ATOMIC or re.search(r"\n\s*(?:[-*]|\d+[.)])\s.*\n\s*(?:[-*]|\d+[.)])\s|\bEarlier:", value)):
             raise Invalid(f"a {typ} must state one thing in at most {MAX_ATOMIC} characters, without lists or pasted history: split it into several facts, or use a document")
 
+    @staticmethod
+    def long_note(typ, value):
+        """A note may be long, but filters cannot see into it, so the writer is told."""
+        if typ == "note" and len(value) > MAX_ATOMIC:
+            return {"warning": f"saved as one note of {len(value)} characters, which no filter can see inside: record each open request, hold, decision or property "
+                               f"as its own typed fact (at most {MAX_ATOMIC} characters), or long text as a document"}
+        return {}
+
     # ----- operations
     def op_assert(self, op):
         entity, key, value = (str(op.get(k) or "").strip() for k in ("entity", "key", "value"))
@@ -180,7 +189,10 @@ class Tx:
         node = self.node("fact", ref); f = self.fact_by_id(node)
         if f and f["invalid"] is None and (f["valid_to"] is None or f["valid_to"] > self.now):
             later = f" (it starts {f['valid_from']:%Y-%m-%d}; use another key for what holds until then)" if f["waiting"] else ""
-            raise Conflict(f"head of {ref} is {f['rev_id']}, not None{later}; re-read with get_state/history and retry")
+            raise Conflict(f"{ref} already exists, at version {f['event_id']}{later}. Read it, then to change its text use op \"revise\" with "
+                           f"fact \"{ref}\" and expected_version {f['event_id']} (record: expected_head {f['rev_id']}); to change only its state use op \"set\"")
+        if op.get("expected_version") is not None or op.get("expected_head") is not None:
+            raise Invalid(f"{ref} does not exist now, so there is no version to expect: leave out expected_version and expected_head to assert it")
         r = self.revision(entity, key, value, op.get("data"), op.get("sources"), f["rev_id"] if f else None)
         self.support(r["id"], op.get("sources"))
         if op.get("verified"):
@@ -199,7 +211,7 @@ class Tx:
             self.recompute.add(node)
         for d in op.get("depends_on") or []:
             self.op_link({"src": f"fact:{ref}", "rel": "DEPENDS_ON", "dst": d if str(d).startswith("fact:") else f"fact:{d}"})
-        return {"fact": ref, "id": r["id"], "supersedes_id": f["rev_id"] if f else None, "recorded_at": r["recorded_at"]}
+        return {"fact": ref, "id": r["id"], "supersedes_id": f["rev_id"] if f else None, "recorded_at": r["recorded_at"], **self.long_note(new["type"], value)}
 
     def op_revise(self, op):
         f = self.fact(op.get("fact")); self.check_version(f, op)
@@ -234,7 +246,7 @@ class Tx:
         if new.get("rule") or f["rule"]:
             self.recompute.add(f["node_id"])
         self.new_text.append(("fact", f["node_id"], r["id"], old["entity"], old["key"], value))
-        out = {"fact": f["ref"], "id": r["id"], "supersedes_id": f["rev_id"], "recorded_at": r["recorded_at"]}
+        out = {"fact": f["ref"], "id": r["id"], "supersedes_id": f["rev_id"], "recorded_at": r["recorded_at"], **self.long_note(new.get("type", f["type"]), value)}
         if len(old["value"]) > 200 and old["value"] in value:
             out["warning"] = "the new value repeats the previous one in full; history is kept automatically, so record only what is true now"
         return out
@@ -346,7 +358,7 @@ class Tx:
                            (op.get("rel"), s, d, *((d, s) if op.get("rel") == "CONTRADICTS" else (s, d)))).fetchone()
         if not e:
             raise Invalid("no such current relationship")
-        self.close_edge(e, op.get("reason"))
+        self.close_edge(e, op.get("reason") or op.get("note"))
         if op["rel"] == "DEPENDS_ON":
             self.recompute.add(s)
         return {"unlink": [op["src"], op["rel"], op["dst"]]}
@@ -466,6 +478,34 @@ def unsound(d) -> bool:
 OPS = {n[3:]: getattr(Tx, n) for n in dir(Tx) if n.startswith("op_")}
 
 
+_HEAD = {"fact", "expected_version", "expected_head"}  # expected_head: record() callers
+ALLOWED = {  # every field an operation reads. Anything else is refused, because it would be lost without a word
+    "assert": {"entity", "key", "value", "data", "sources", "depends_on", "verified", "expected_version", "expected_head", *FIELDS},
+    "revise": {*_HEAD, "value", "data", "sources", "verified", "reason", *FIELDS},
+    "set": {*_HEAD, "sources", "reason", *FIELDS},
+    "retract": {*_HEAD, "sources", "reason"},
+    "verify": {*_HEAD, "sources"},
+    "contradict": {"a", "b", "reason"},
+    "link": {"src", "rel", "dst", "note", "valid_from", "valid_to"},
+    "unlink": {"src", "rel", "dst", "reason", "note"},
+    "evidence": {"ref", "kind", "responds_to", "note"},
+    "episode": {"task", "summary", "entities", "refs"},
+    "document": {"ref", "kind", "entity", "title", "content", "sources"},
+}
+HINTS = {("set", "value"): "use revise to change text", ("set", "data"): "use revise to change data", ("set", "verified"): "use verify",
+         **{(o, "depends_on"): "use link with rel DEPENDS_ON" for o in ("revise", "set")}}
+
+
+def check_fields(ops: list[dict]) -> None:
+    """Refuse the whole change set if any operation carries a field it does not use."""
+    for i, o in enumerate(ops, 1):
+        name = o["op"]; allowed = ALLOWED[name]
+        for k in sorted(set(o) - allowed - {"op"}, key=str):
+            near = difflib.get_close_matches(str(k), allowed, 1)
+            hint = HINTS.get((name, k)) or (f"did you mean {near[0]}?" if near else f"allowed: {', '.join(sorted(allowed))}")
+            raise Invalid(f"operation {i}: {name} does not take {str(k)!r}; {hint}. Nothing was written")
+
+
 def commit(ops: list[dict], user: str, task: str | None = None, type: str = "task", idempotency_key: str | None = None,
            occurred_at=None) -> dict:
     """Apply a list of operations as one event, or nothing at all."""
@@ -481,6 +521,7 @@ def commit(ops: list[dict], user: str, task: str | None = None, type: str = "tas
             done = _replay(c, idempotency_key, digest)
         if done:
             return done
+    check_fields(ops)  # after the replay: what was already written keeps answering
     settle()
     prepared = vectors.prepare([t for o in ops for t in _texts(o)])  # before the lock; None if the service is down
     with db.connect() as c:
