@@ -10,7 +10,7 @@ jobs:
     services:
       db:
         image: pgvector/pgvector:pg18
-        env: { POSTGRES_PASSWORD: test }
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
     steps:
@@ -20,4 +20,32 @@ jobs:
       - run: pip install -e "./server[test]"
       - run: pytest tests -q
         env:
-          CAIRN_TEST_PG: host=127.0.0.1 port=5432 user=postgres password=test
+          CAIRN_TEST_PG: host=127.0.0.1 port=5432 user=postgres
+
+  stack:  # the quick start from the README, then a backup and a restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start
+        run: |
+          cp .env.example .env
+          sed -i "s/^CAIRN_DB_PASSWORD=.*/CAIRN_DB_PASSWORD=$(openssl rand -hex 32)/" .env
+          docker compose up -d --build
+      - name: Store and find something through MCP
+        run: |
+          for i in $(seq 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8780/mcp)" = 401 ] && break; sleep 2; done
+          KEY=$(docker compose exec -T mcp python -m cairn.admin create-key ci); echo "::add-mask::$KEY"
+          call() {
+            curl -sS --fail-with-body http://127.0.0.1:8780/mcp -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+              -H 'MCP-Protocol-Version: 2025-06-18' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
+          }
+          call record '{"entity":"project:atlas","key":"deadline","value":"The launch is on 1 June","expected_head":null}' | grep supersedes_id
+          for i in $(seq 40); do call search '{"query":"when do we go live?"}' > out.json; grep -q meaning out.json && break; sleep 3; done
+          grep -q meaning out.json && grep -q '1 June' out.json
+      - name: Back up and restore
+        run: |
+          CAIRN_BACKUP_DIR=$PWD/backups ops/backup.sh
+          ops/verify_restore.sh backups/*.dump
+      - if: failure()
+        run: docker compose logs --tail 80
