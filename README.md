@@ -90,8 +90,8 @@ arrives, it closes that one action, and `can-start` becomes true by itself.
 
 ```bash
 pip install -e "./server[test]"
-docker run -d --name cairn-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:5433:5432 pgvector/pgvector:pg18
-CAIRN_TEST_PG="host=127.0.0.1 port=5433 user=postgres password=test" pytest tests
+docker run -d --name cairn-test -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5433:5432 pgvector/pgvector:pg18
+CAIRN_TEST_PG="host=127.0.0.1 port=5433 user=postgres" pytest tests
 ```
 
 Each test creates and drops its own database. Use a throwaway server, never one with real data.
