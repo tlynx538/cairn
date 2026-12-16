@@ -49,6 +49,7 @@ write, read the error and correct the operation; do not fall back to `record`.
 | `... already exists, at version N` | you used `assert` for an existing fact | read it, then `revise` with `expected_version` N |
 | `... is at version N, not M` | it changed since you read it, or you sent the text's `id` | read again, merge, retry |
 | `<op> does not take '<field>'` | the field would have been lost | follow the hint |
+| `... is already linked, with ...` | the link exists with another note or other dates | keep it, or `unlink` and `link` in one task |
 
 Three numbers look alike: `version` (what `expected_version` wants), `id` (one text revision, only for `record`'s `expected_head`), and
 `event_id` or `as_of_event` (the whole memory). Read right before you write: in a long task, the version you saw at the start may be old.
@@ -64,7 +65,8 @@ Three numbers look alike: `version` (what `expected_version` wants), `id` (one t
 | Two sources disagree | record both, then `contradict` |
 | It holds only until a date | `valid_to` on the fact |
 
-Do not add links to fill the graph. Sources, the entity and the episode are linked automatically.
+Do not add links to fill the graph. Sources, the entity and the episode are linked automatically. Repeating a link changes
+nothing. To change its note or dates, `unlink` and `link` again in the same task: the old link stays in history.
 
 ## Long notes: split them as you work
 

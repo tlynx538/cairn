@@ -259,6 +259,7 @@ async def commit_task(ops: list[dict], task: str | None = None, idempotency_key:
       rule, [sources, reason]. Never text: use revise
     - retract: fact, expected_version, reason, [sources].   - verify: fact, expected_version, sources (what you checked)
     - contradict: a, b, reason.   - link: src, rel, dst, [note, valid_from, valid_to]; refs as in context().   - unlink: src, rel, dst, [reason]
+      To change the note or dates of a link: unlink and link in the same task
     - evidence: kind, ref, [responds_to, note] for a source that changed nothing
     - episode: task, summary, [entities, refs]
     A field an operation does not use, or a misspelled one, refuses the whole task and writes nothing.
