@@ -63,14 +63,14 @@ def test_history_cannot_be_rewritten(store):
 
 def test_current_state_needs_no_history(store):
     """Current reads give the same answer when all superseded rows and the whole event log are unreadable."""
-    add("a", "old"); graph.commit([{"op": "revise", "fact": f"{A}/a", "expected_version": ver("a"), "value": "now"}], "u"); ask("ask.x", "prices")
+    add("a", "old"); graph.commit([{"op": "revise", "fact": f"{A}/a", "expected_version": ver("a"), "value": "now"}], "u"); ask("ask.x", "budget")
     with db.connect() as c:
         c.execute("CREATE ROLE cairn_test_reader") if not c.execute("SELECT 1 FROM pg_roles WHERE rolname='cairn_test_reader'").fetchone() else None
         c.execute("ALTER TABLE facts ENABLE ROW LEVEL SECURITY"); c.execute("CREATE POLICY p ON facts TO cairn_test_reader USING (id IN (SELECT rev_id FROM kg.fact))")
         c.execute("GRANT USAGE ON SCHEMA kg TO cairn_test_reader"); c.execute("GRANT SELECT ON facts, kg.fact, kg.node, kg.current TO cairn_test_reader")
         c.commit(); c.execute("SET ROLE cairn_test_reader")
         rows = c.execute("SELECT r.value FROM kg.current f JOIN facts r ON r.id=f.rev_id ORDER BY 1").fetchall()
-        assert [r["value"] for r in rows] == ["now", "org:acme prices"]
+        assert [r["value"] for r in rows] == ["now", "org:acme budget"]
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("SELECT * FROM kg.event")
 
@@ -83,7 +83,7 @@ def test_unchanged_value_makes_no_revision_and_no_embedding(store, embed):
 
 
 def test_typed_facts_must_be_atomic(store):
-    for bad in ("x" * 601, "asks:\n- prices\n- photos", "now this.\n\nEarlier: that"):
+    for bad in ("x" * 601, "asks:\n- budget\n- access", "now this.\n\nEarlier: that"):
         with pytest.raises(Invalid, match="one thing"):
             add("ask", bad, type="action")
     add("legacy", "a\n- b\n- c")  # a note may hold free text
@@ -100,19 +100,19 @@ def test_retract_then_establish_again(store):
 
 def test_expiry(store):
     soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(milliseconds=400)
-    add("quote", "USD 10", valid_to=soon.isoformat()); add("plan", "order at USD 10", type="conclusion", depends_on=[f"{A}/quote"])
+    add("estimate", "USD 10", valid_to=soon.isoformat()); add("plan", "plan at USD 10", type="conclusion", depends_on=[f"{A}/estimate"])
     assert facts()["plan"]["truth"] == "recorded"
     threading.Event().wait(.6)
-    assert "quote" not in facts()                      # excluded the moment it ends, before any job runs
+    assert "estimate" not in facts()                      # excluded the moment it ends, before any job runs
     assert retrieval.events()["events"][0]["type"] == "expiry" and graph.expire_due() is None  # the read itself recorded it
     assert facts()["plan"]["truth"] == "needs_verification"
 
 
 def test_late_information_does_not_replace_newer(store):
-    add("price", "USD 12", occurred_at="2026-12-10")
-    r = graph.commit([{"op": "revise", "fact": f"{A}/price", "expected_version": ver("price"), "value": "USD 9", "occurred_at": "2026-12-01", "sources": MAIL}], "u")
-    assert r["results"][0]["late"] and facts()["price"]["value"] == "USD 12" and len(facts()) == 1
-    ctx = retrieval.context(f"fact:{A}/price", include_history=True)
+    add("cost", "USD 12", occurred_at="2026-12-10")
+    r = graph.commit([{"op": "revise", "fact": f"{A}/cost", "expected_version": ver("cost"), "value": "USD 9", "occurred_at": "2026-12-01", "sources": MAIL}], "u")
+    assert r["results"][0]["late"] and facts()["cost"]["value"] == "USD 12" and len(facts()) == 1
+    ctx = retrieval.context(f"fact:{A}/cost", include_history=True)
     assert any(x.get("value") == "USD 9" and x["invalid"] == "late" for x in ctx["nodes"])
 
 
@@ -128,15 +128,15 @@ def test_recorded_is_not_verified(store):
 
 # ---------- actions
 def test_evidence_resolves_one_request_and_rewrites_nothing(store, embed):
-    ask("ask.prices", "prices"); ask("ask.photos", "photos"); ask("reply.plan", "order_plan", "us"); add("profile", "makes chairs")
+    ask("ask.budget", "budget"); ask("ask.access", "access"); ask("reply.plan", "schedule", "us"); add("profile", "makes maps")
     revs, texts, before = n("SELECT count(*) FROM facts"), embed.texts, facts()
-    graph.commit([{"op": "set", "fact": f"{A}/ask.photos", "expected_version": ver("ask.photos"), "state": "done", "sources": MAIL}], "u", task="t1")
+    graph.commit([{"op": "set", "fact": f"{A}/ask.access", "expected_version": ver("ask.access"), "state": "done", "sources": MAIL}], "u", task="t1")
     after = facts()
     assert n("SELECT count(*) FROM facts") == revs and embed.texts == texts
-    assert after["ask.photos"]["state"] == "done" and all(after[k] == before[k] for k in after if k != "ask.photos")
-    assert {f["key"] for f in retrieval.find_facts({"state": "open", "type": "action"})["results"]} == {"ask.prices", "reply.plan"}
-    links = retrieval.context(f"fact:{A}/ask.photos")["relationships"]
-    assert {"src": "evidence:email:m1@acme.example", "rel": "RESOLVES", "dst": f"fact:{A}/ask.photos"} in links
+    assert after["ask.access"]["state"] == "done" and all(after[k] == before[k] for k in after if k != "ask.access")
+    assert {f["key"] for f in retrieval.find_facts({"state": "open", "type": "action"})["results"]} == {"ask.budget", "reply.plan"}
+    links = retrieval.context(f"fact:{A}/ask.access")["relationships"]
+    assert {"src": "evidence:email:m1@acme.example", "rel": "RESOLVES", "dst": f"fact:{A}/ask.access"} in links
 
 
 def test_state_rules(store):
@@ -149,12 +149,12 @@ def test_state_rules(store):
 # ---------- dependencies
 def test_dependents_are_flagged_and_others_are_not(store):
     add("cert", "certified", type="attribute"); add("other", "x", type="attribute")
-    add("sell", "can be listed", type="conclusion", depends_on=[f"{A}/cert"]); add("plan", "list in January", type="decision", depends_on=[f"{A}/sell"])
+    add("sell", "can be released", type="conclusion", depends_on=[f"{A}/cert"]); add("plan", "release in January", type="decision", depends_on=[f"{A}/sell"])
     add("free", "unrelated", type="conclusion", depends_on=[f"{A}/other"])
     r = graph.commit([{"op": "revise", "fact": f"{A}/cert", "expected_version": ver("cert"), "value": "certificate withdrawn"}], "u")
     f = facts()
     assert (f["sell"]["truth"], f["plan"]["truth"], f["free"]["truth"], f["other"]["truth"]) == ("needs_verification", "needs_verification", "recorded", "recorded")
-    assert [a["fact"] for a in r["affected"]] == [f"{A}/plan", f"{A}/sell"] and f["sell"]["value"] == "can be listed"
+    assert [a["fact"] for a in r["affected"]] == [f"{A}/plan", f"{A}/sell"] and f["sell"]["value"] == "can be released"
 
 
 def test_restating_a_conclusion_in_the_same_change_set(store):
@@ -163,12 +163,12 @@ def test_restating_a_conclusion_in_the_same_change_set(store):
                   {"op": "revise", "fact": f"{A}/sell", "expected_version": ver("sell"), "value": "not ok"}], "u")
     assert facts()["sell"]["truth"] == "recorded"
     graph.commit([{"op": "revise", "fact": f"{A}/cert", "expected_version": ver("cert"), "value": "yes again"},
-                  {"op": "set", "fact": f"{A}/sell", "expected_version": ver("sell"), "topic": "listing"}], "u")
+                  {"op": "set", "fact": f"{A}/sell", "expected_version": ver("sell"), "topic": "release"}], "u")
     assert facts()["sell"]["truth"] == "needs_verification"  # touching a label is not a restatement
 
 
 def test_rule_conclusions_are_recomputed(store):
-    ask("p", "prices"); ask("i", "photos")
+    ask("p", "budget"); ask("i", "access")
     add("ready", "pending", type="conclusion", rule="all_closed", depends_on=[f"{A}/p", f"{A}/i"])
     assert facts()["ready"]["data"] == {"result": False, "open": [f"{A}/i", f"{A}/p"]}
     for k in "pi":
@@ -206,16 +206,16 @@ def test_too_many_dependents_is_refused_not_truncated(store, monkeypatch):
 
 
 def test_conflicting_evidence_stays_visible(store):
-    add("price.sheet", "USD 43.30"); add("price.mail", "USD 38.30"); add("quote", "offer at 43.30", type="conclusion", depends_on=[f"{A}/price.sheet"])
-    graph.commit([{"op": "contradict", "a": f"{A}/price.sheet", "b": f"{A}/price.mail", "reason": "two prices"}], "u")
+    add("cost.sheet", "USD 43.30"); add("cost.mail", "USD 38.30"); add("estimate", "estimate at 43.30", type="conclusion", depends_on=[f"{A}/cost.sheet"])
+    graph.commit([{"op": "contradict", "a": f"{A}/cost.sheet", "b": f"{A}/cost.mail", "reason": "two figures"}], "u")
     f = facts()
-    assert f["price.sheet"]["truth"] == f["price.mail"]["truth"] == "contradicted" and f["quote"]["truth"] == "needs_verification"
+    assert f["cost.sheet"]["truth"] == f["cost.mail"]["truth"] == "contradicted" and f["estimate"]["truth"] == "needs_verification"
     with pytest.raises(Invalid, match="contradicted"):
-        graph.commit([{"op": "verify", "fact": f"{A}/price.sheet", "expected_version": ver("price.sheet"), "sources": MAIL}], "u")
-    graph.commit([{"op": "retract", "fact": f"{A}/price.mail", "expected_version": ver("price.mail"), "reason": "old sheet", "sources": MAIL}], "u")
-    assert facts()["price.sheet"]["truth"] == "needs_verification"  # surviving is not the same as verified
-    graph.commit([{"op": "verify", "fact": f"{A}/price.sheet", "expected_version": ver("price.sheet"), "sources": MAIL}], "u")
-    assert facts()["price.sheet"]["truth"] == "recorded"
+        graph.commit([{"op": "verify", "fact": f"{A}/cost.sheet", "expected_version": ver("cost.sheet"), "sources": MAIL}], "u")
+    graph.commit([{"op": "retract", "fact": f"{A}/cost.mail", "expected_version": ver("cost.mail"), "reason": "old sheet", "sources": MAIL}], "u")
+    assert facts()["cost.sheet"]["truth"] == "needs_verification"  # surviving is not the same as verified
+    graph.commit([{"op": "verify", "fact": f"{A}/cost.sheet", "expected_version": ver("cost.sheet"), "sources": MAIL}], "u")
+    assert facts()["cost.sheet"]["truth"] == "recorded"
 
 
 # ---------- relationships
@@ -248,15 +248,15 @@ def test_context_is_bounded_and_says_so(store):
 
 
 def test_context_multi_hop(store):
-    add("ask", type="action", topic="prices", sources=MAIL); add("quote", type="conclusion", depends_on=[f"{A}/ask"], entity="group:10")
+    add("ask", type="action", topic="budget", sources=MAIL); add("estimate", type="conclusion", depends_on=[f"{A}/ask"], entity="group:10")
     r = retrieval.context("evidence:email:m1@acme.example", depth=2)
-    assert {x["ref"]: x["distance"] for x in r["nodes"]}["group:10/quote"] == 2
+    assert {x["ref"]: x["distance"] for x in r["nodes"]}["group:10/estimate"] == 2
 
 
 # ---------- filters
 def test_filters_are_complete_and_stable(store):
     for i in range(57):
-        ask("ask.prices", "prices", "them" if i % 3 else "us", entity=f"org:v{i:03}")
+        ask("ask.budget", "budget", "them" if i % 3 else "us", entity=f"org:v{i:03}")
     want = {f"org:v{i:03}" for i in range(57) if i % 3}
     got, cur, pages = [], None, 0
     while True:
@@ -265,9 +265,9 @@ def test_filters_are_complete_and_stable(store):
         if not cur:
             break
     assert pages == 4 and len(got) == 38 and set(got) == want and got == sorted(got) and r["last_page"]
-    r = retrieval.find_facts({"topic": "prices", "waiting_on": "them"}, entities_only=True); assert r["complete"] and {x["entity"] for x in r["results"]} == want
+    r = retrieval.find_facts({"topic": "budget", "waiting_on": "them"}, entities_only=True); assert r["complete"] and {x["entity"] for x in r["results"]} == want
     with pytest.raises(Invalid, match="different query"):
-        retrieval.find_facts({"topic": "x"}, cursor=retrieval.find_facts({"topic": "prices"}, limit=1)["next_cursor"])
+        retrieval.find_facts({"topic": "x"}, cursor=retrieval.find_facts({"topic": "budget"}, limit=1)["next_cursor"])
     with pytest.raises(Invalid, match="unknown filters"):
         retrieval.find_facts({"mood": "x"})
 
@@ -281,16 +281,16 @@ def test_paging_reports_a_concurrent_change(store):
 
 def test_filters_work_without_embeddings(store, embed):
     embed.up = False
-    r = graph.commit([{"op": "assert", "entity": A, "key": "ask", "value": "photos of ACM-2627", "type": "action", "topic": "photos", "due_on": "2026-12-20"}], "u")
+    r = graph.commit([{"op": "assert", "entity": A, "key": "ask", "value": "access of ABC-4821", "type": "action", "topic": "access", "due_on": "2026-12-20"}], "u")
     assert r["indexing"] == "pending" and retrieval.find_facts({"due_before": "2026-12-21"})["total"] == 1
-    s = retrieval.search("ACM-2627"); assert s[0]["matched"] == ["code", "words"]
+    s = retrieval.search("ABC-4821"); assert s[0]["matched"] == ["code", "words"]
     embed.up = True; assert vectors.fill_pending() == 1 and vectors.fill_pending() == 0
-    assert "meaning" in retrieval.search("photos")[0]["matched"] and n("SELECT count(*) FROM kg.passage WHERE input_hash IS NULL") == 0
+    assert "meaning" in retrieval.search("access")[0]["matched"] and n("SELECT count(*) FROM kg.passage WHERE input_hash IS NULL") == 0
 
 
 # ---------- atomicity, idempotency, concurrency
 def test_failed_change_set_leaves_no_trace(store):
-    add("a"); ask("p", "prices")
+    add("a"); ask("p", "budget")
     tables = ["facts", "episodes", "kg.node", "kg.fact", "kg.edge", "kg.event", "kg.change", "kg.support", "kg.document", "kg.passage", "kg.head"]
     snap = lambda: [n(f"SELECT coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') FROM {t} t") for t in tables]
     before = snap()
@@ -366,11 +366,11 @@ def test_same_idempotency_key_in_parallel(store):
 
 # ---------- history
 def test_state_at_any_point(store):
-    e1 = add("a", "one"); e2 = ask("p", "prices"); graph.commit([{"op": "revise", "fact": f"{A}/a", "expected_version": e1, "value": "two"}], "u")
+    e1 = add("a", "one"); e2 = ask("p", "budget"); graph.commit([{"op": "revise", "fact": f"{A}/a", "expected_version": e1, "value": "two"}], "u")
     graph.commit([{"op": "set", "fact": f"{A}/p", "expected_version": e2, "state": "done"}, {"op": "retract", "fact": f"{A}/a", "expected_version": 3, "reason": "r"}], "u")
     at = lambda e: {s["ref"].split("/")[1]: (s["value"], s["state"]) for s in retrieval.state_at(e)}
-    assert at(1) == {"a": ("one", None)} and at(2) == {"a": ("one", None), "p": ("org:acme prices", "open")}
-    assert at(3)["a"] == ("two", None) and at(4) == {"p": ("org:acme prices", "done")} and at(0) == {}
+    assert at(1) == {"a": ("one", None)} and at(2) == {"a": ("one", None), "p": ("org:acme budget", "open")}
+    assert at(3)["a"] == ("two", None) and at(4) == {"p": ("org:acme budget", "done")} and at(0) == {}
 
 
 def test_task_outcome(store):
@@ -392,45 +392,45 @@ def test_events_by_cursor(store):
 
 def test_messages_and_cursors(store):
     add("a", sources=MAIL); graph.commit([{"op": "evidence", "ref": "<m2@acme.example>", "responds_to": "m1@acme.example"}], "u")
-    assert retrieval.check_messages(["m1@acme.example", "<m2@acme.example>", "m3@x"]) == {"known": ["m1@acme.example", "<m2@acme.example>"], "unknown": ["m3@x"]}
+    assert retrieval.check_sources(["m1@acme.example", "<m2@acme.example>", "m3@x"]) == {"known": ["m1@acme.example", "<m2@acme.example>"], "unknown": ["m3@x"]}
     retrieval.sync_cursor("mail", "alice", {"uid": 5}); assert retrieval.sync_cursor("mail", "alice")["cursor"] == {"uid": 5} and retrieval.sync_cursor("mail", "bob")["cursor"] is None
 
 
 # ---------- vectors
 def test_unchanged_text_is_not_embedded_again(store, embed):
-    ask("p", "prices"); add("b", "x"); texts = embed.texts
+    ask("p", "budget"); add("b", "x"); texts = embed.texts
     graph.commit([{"op": "link", "src": f"fact:{A}/p", "rel": "BLOCKS", "dst": f"fact:{A}/b"}, {"op": "set", "fact": f"{A}/p", "expected_version": ver("p"), "state": "done"}], "u")
     graph.commit([{"op": "retract", "fact": f"{A}/b", "expected_version": ver("b"), "reason": "r"}], "u"); add("b", "x")
     assert embed.texts == texts
 
 
 def test_other_model_is_never_mixed(store, embed):
-    add("a", "walnut chair"); embed.config_id = "fake-2"
-    r = retrieval.search("walnut chair"); assert r and all("meaning" not in x["matched"] for x in r)          # words only, not wrong vectors
-    assert graph.commit([{"op": "assert", "entity": A, "key": "b", "value": "oak table"}], "u")["indexing"] == "pending"
+    add("a", "walnut kite"); embed.config_id = "fake-2"
+    r = retrieval.search("walnut kite"); assert r and all("meaning" not in x["matched"] for x in r)          # words only, not wrong vectors
+    assert graph.commit([{"op": "assert", "entity": A, "key": "b", "value": "oak bridge"}], "u")["indexing"] == "pending"
     with pytest.raises(ValueError, match="missing"):
         with db.connect() as c:
             c.execute("INSERT INTO kg.embed_config (id, spec) VALUES ('fake-2','{}')"); c.commit()
         vectors.activate("fake-2")
     vectors.activate(vectors.reindex()["config_id"])
-    assert "meaning" in retrieval.search("oak table")[0]["matched"] and {r["ref_id"] for r in retrieval.search("walnut chair oak table")} == {"1", "2"}
-    embed.config_id = "fake-1"; vectors.activate(vectors.reindex()["config_id"]); assert "meaning" in retrieval.search("oak table")[0]["matched"]  # and back
+    assert "meaning" in retrieval.search("oak bridge")[0]["matched"] and {r["ref_id"] for r in retrieval.search("walnut kite oak bridge")} == {"1", "2"}
+    embed.config_id = "fake-1"; vectors.activate(vectors.reindex()["config_id"]); assert "meaning" in retrieval.search("oak bridge")[0]["matched"]  # and back
 
 
 def test_search_features(store):
-    add("a", "asked for QRX-2601 photos", sources=MAIL); add("b", "asked for QRX-26011 photos"); add("profile", "makes lamps", entity="org:blue-heron"); add("x", "profile of lamps", entity="org:zeta")
-    s = retrieval.search("QRX-2601"); assert s[0]["title"] == f"{A} / a" and "code" in s[0]["matched"] and all("code" not in x["matched"] for x in s[1:])
+    add("a", "asked for QRX-4401 access", sources=MAIL); add("b", "asked for QRX-44011 access"); add("profile", "makes lamps", entity="org:blue-heron"); add("x", "profile of lamps", entity="org:zeta")
+    s = retrieval.search("QRX-4401"); assert s[0]["title"] == f"{A} / a" and "code" in s[0]["matched"] and all("code" not in x["matched"] for x in s[1:])
     r = retrieval.search("<m1@acme.example>")[0]; assert r["title"] == f"{A} / a" and "message" in r["matched"]
     assert retrieval.search("lamps from Blue Heron")[0]["entity"] == "org:blue-heron"
     graph.commit([{"op": "retract", "fact": f"{A}/a", "expected_version": ver("a"), "reason": "r"}], "u")
-    assert all(x["title"] != f"{A} / a" for x in retrieval.search("QRX-2601")) and any(not x["is_current"] for x in retrieval.search("QRX-2601", include_history=True))
+    assert all(x["title"] != f"{A} / a" for x in retrieval.search("QRX-4401")) and any(not x["is_current"] for x in retrieval.search("QRX-4401", include_history=True))
 
 
 def test_long_documents_do_not_crowd_out_facts(store):
-    d = db.add_document("dump", "\n\n".join(f"lead time row {i} chair" for i in range(800)), "u")
-    add("terms", "lead time 75 days"); r = retrieval.search("lead time")
+    d = db.add_document("dump", "\n\n".join(f"response time row {i} kite" for i in range(800)), "u")
+    add("terms", "response time 75 days"); r = retrieval.search("response time")
     assert d["chunks"] > 20 and [x["kind"] for x in r].count("doc") == 1 and any(x["kind"] == "fact" for x in r)
-    assert db.get_document(d["ref"])["content"].endswith("row 799 chair")
+    assert db.get_document(d["ref"])["content"].endswith("row 799 kite")
 
 
 # ---------- simple interface

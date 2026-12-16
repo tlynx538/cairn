@@ -54,3 +54,4 @@ The old index stays, so you can go back with `activate <config_id>`. Compare mod
 - `check` replays the history and compares it with the current state. Every number except `texts_waiting_for_index` must be 0.
 - Set `CAIRN_MONITOR_PASSWORD` to create the read-only role `cairn_monitor`. It sees the views in schema `mon` (calls, writes, latency,
   index) and no stored text. The database port is not published, so connect your dashboard to the Compose network.
+  A Grafana dashboard is in [`ops/grafana/`](../ops/grafana/).

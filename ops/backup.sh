@@ -14,6 +14,7 @@ db pg_dump -U cairn -Fc cairn > "$f.tmp" || fail "pg_dump"
 db pg_restore -f /dev/null < "$f.tmp" || fail "the dump cannot be read back"
 db pg_restore --list < "$f.tmp" | grep -q 'TABLE DATA public facts' || fail "the dump has no facts table"
 mv "$f.tmp" "$f"
+db psql -qU cairn -d cairn -c "INSERT INTO kg.metric VALUES ('backup.ok', 1, now()) ON CONFLICT (name) DO UPDATE SET at=now()" >/dev/null  # for the dashboard
 ls -1 "$dir"/cairn-????-??-??.dump | sort -r | tail -n +$((keep + 1)) | while read -r old; do rm -f -- "$old"; done
 if [ -n "${CAIRN_OFFSITE:-}" ]; then
   rsync -a "$f" "$CAIRN_OFFSITE" && [ -z "$(rsync -acni "$f" "$CAIRN_OFFSITE")" ] || { echo "$(date +%FT%T) FAILED: off-machine copy" >&2; exit 1; }

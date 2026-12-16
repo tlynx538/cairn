@@ -33,8 +33,10 @@ services:
       CAIRN_EMBED_URL: http://embed:8791
       CAIRN_PUBLIC_URL: ${CAIRN_PUBLIC_URL:-http://127.0.0.1:8780}
       CAIRN_ALLOWED_HOSTS: ${CAIRN_ALLOWED_HOSTS:-127.0.0.1:*,localhost:*}
-      CAIRN_ROUTED_TYPES: ${CAIRN_ROUTED_TYPES:-person,org,project,repo,customer,vendor}
+      CAIRN_ROUTED_TYPES: ${CAIRN_ROUTED_TYPES:-}
+      CAIRN_VOCABULARY: /app/vocabulary.md
       CAIRN_MONITOR_PASSWORD: ${CAIRN_MONITOR_PASSWORD:-}
+    volumes: [ "${CAIRN_VOCABULARY_FILE:-./vocabulary.md}:/app/vocabulary.md:ro" ]
     ports:
       - "${CAIRN_BIND_IP:-127.0.0.1}:${CAIRN_HOST_PORT:-8780}:8780"
 

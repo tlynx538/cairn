@@ -22,6 +22,13 @@ assistants -> MCP server (server.py) -> graph.py (writes) / retrieval.py (reads)
 The test suite replays the event history after almost every graph test and compares it with the current state.
 `python -m cairn.admin check` does the same on a live database, and the server does it every hour.
 
+## Vocabulary
+
+The engine fixes only the structure: fact types, states, relationships and dates. Entity types, keys, topics, source kinds and the values of
+`waiting_on` and `owner` are free text that the engine compares but never interprets. Their meaning comes from the vocabulary file
+(`CAIRN_VOCABULARY`), which the server adds to the instructions every assistant receives. One exception: message-ids in angle brackets are
+normalized for the source kind `email`.
+
 ## Nodes
 
 `entity` (`project:atlas`), `fact` (`project:atlas/deadline`), `evidence` (`email:<message-id>`, `url:...`, `file:...`), `episode` (what a
@@ -77,7 +84,8 @@ If the embedder is down, writes and the other kinds of search still work, and ne
 ## Why plain PostgreSQL
 
 The graph needs at most five hops, strict transactions, and backups that restore with standard tools. Foreign keys, unique constraints and
-recursive queries cover this without a second database.
+recursive queries cover this without a second database. Apache AGE was tested and rejected: see
+[ADR 0001](adr/0001-relational-graph-not-apache-age.md).
 
 ## Limits
 

@@ -73,10 +73,21 @@ An assistant finishes a kickoff call and records everything in one step:
 Later, a different assistant asks `find_facts(type="action", state="open", waiting_on="them")` and gets the complete list. When the access
 arrives, it closes that one action, and `can-start` becomes true by itself.
 
+## Make it yours: the vocabulary
+
+The engine knows nothing about your kind of work. It stores `entity / key / value` and gives no meaning to the names. What an entity is, which
+keys you use and who can be waited on is written in one file, [`vocabulary.md`](vocabulary.md), which every connected assistant reads.
+
+Edit that file, or start from an example for [research](examples/vocabularies/research.md), a
+[software team](examples/vocabularies/software-team.md) or a [household](examples/vocabularies/household.md). Then run
+`docker compose restart mcp`. No code changes are needed.
+
 ## Documentation
 
 - [Guide for assistants](docs/agent-guide.md): which tool to use, and how to write good facts
 - [Design](docs/design.md): data model, guarantees and limits
+- [Foundations](docs/foundations.md): the formal model, equations and algorithms
+- [Why not Apache AGE](docs/adr/0001-relational-graph-not-apache-age.md): the decision and the test behind it
 - [Operations](docs/operations.md): keys, sharing with a team, backups, changing the model
 
 ## Limits

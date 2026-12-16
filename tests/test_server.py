@@ -93,7 +93,7 @@ def test_the_whole_path(api):
     rel = {(x["src"], x["rel"]) for x in api(viewer, "context", ref=f"{P}/ask.access", depth=2)["relationships"]}
     assert {("evidence:email:m3@example.com", "RESOLVES"), (f"fact:{P}/ready", "DEPENDS_ON")} <= rel
     assert {s["ref"]: s["state"] for s in api(viewer, "state_at", entity=P, at_event=c["event_id"])}[f"{P}/ask.access"] == "open"
-    assert len(api(viewer, "task_outcome", task="t-1")["events"]) == 1 and api(viewer, "check_messages", message_ids=["m3@example.com", "no@x"])["unknown"] == ["no@x"]
+    assert len(api(viewer, "task_outcome", task="t-1")["events"]) == 1 and api(viewer, "check_sources", refs=["m3@example.com", "no@x"])["unknown"] == ["no@x"]
     assert "invalid" in api(alice, "commit_task", ops=[{"op": "explode"}])
 
     d = api(alice, "add_document", title="Notes", content="A long note about lanterns", entity=P); assert api(viewer, "get_document", ref=d["ref"])["content"] == "A long note about lanterns"
@@ -122,3 +122,29 @@ def test_monitoring_role_sees_numbers_only(store, monkeypatch):
         for t in ("facts", "kg.fact", "kg.node", "episodes", "api_keys", "tool_calls"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(f"SELECT * FROM {t}")
+
+
+def test_dashboard_queries_run_as_the_monitoring_role(store, monkeypatch):
+    import re
+    monkeypatch.setenv("CAIRN_MONITOR_PASSWORD", "x"); db.ensure_monitor_role()
+    with open(os.path.join(os.path.dirname(SERVER), "ops", "grafana", "cairn-dashboard.json")) as f:
+        sql = [t["rawSql"] for p in json.load(f)["panels"] for t in p.get("targets", [])]
+    with db.connect() as c:
+        c.autocommit = True; c.execute("SET ROLE cairn_monitor")
+        for q in sql:
+            q = re.sub(r"\$__timeFilter\((\w+)\)", r"\1 > now() - interval '7 days'", q); q = re.sub(r"\$__timeGroupAlias\((\w+), \$__interval\)", r"date_trunc('hour', \1) AS time", q)
+            assert "$__" not in q; c.execute(q)
+    assert len(sql) > 35
+
+
+def test_the_vocabulary_belongs_to_the_installation(store, tmp_path, monkeypatch):
+    """Invented types, keys, topics, parties and source kinds work everywhere, and assistants are told about them."""
+    from cairn import graph, server
+    f = tmp_path / "v.md"; f.write_text("VOCABULARY\n- Entities: volcano:<name>.\n"); monkeypatch.setenv("CAIRN_VOCABULARY", str(f)); assert "volcano:<name>" in server.vocabulary()
+    monkeypatch.delenv("CAIRN_VOCABULARY"); assert "list_entities" in server.vocabulary() and server.vocabulary() in server.INSTRUCTIONS
+    graph.commit([{"op": "assert", "entity": "volcano:mount-fable", "key": "gauge.north", "type": "action", "waiting_on": "Ranger", "topic": "Lava", "value": "Replace the gauge", "sources": [{"kind": "radio", "ref": "ch4"}]},
+                  {"op": "evidence", "kind": "radio", "ref": "ch5", "responds_to": "ch4"}], "u")
+    assert retrieval.find_facts({"waiting_on": "ranger", "topic": "lava", "source": "radio:ch4"})["total"] == 1
+    assert retrieval.check_sources(["radio:ch4", "radio:ch5", "radio:ch6", "ch4"]) == {"known": ["radio:ch4", "radio:ch5"], "unknown": ["radio:ch6", "ch4"]}
+    assert {"src": "evidence:radio:ch5", "rel": "RESPONDS_TO", "dst": "evidence:radio:ch4"} in retrieval.context("evidence:radio:ch5")["relationships"]
+    assert retrieval.named_entity(db.connect(), "what about mount fable?") == "volcano:mount-fable"

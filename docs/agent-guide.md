@@ -29,14 +29,15 @@ Use `commit_task` with everything the task changed. It is saved completely or no
 - **Dates:** a fact with a future `valid_from` is hidden until then. Give it its own key.
 - **Two sources disagree:** record both, then `contradict`. A person decides.
 - **Checked the real source?** Use `verify` and say what you checked. Recording alone is not verification.
-- **A message that changes nothing:** `{"op": "evidence", "kind": "email", "ref": "<id>"}`, so nobody reads it again.
+- **A source that changes nothing:** `{"op": "evidence", "kind": "email", "ref": "<id>"}`, so nobody reads it again.
 - **Long text** goes into `add_document`.
 
 For one simple change, `record`, `log_episode` and `add_document` are enough.
 
 ## Names
 
-Entities are `type:name`. Choose a few types and keep to them: `project:`, `person:`, `org:`, `repo:`, `topic:`. Call `list_entities`
+The entity types, keys, topics and parties of this installation are in its vocabulary, which you receive when you connect. The examples in
+this guide use the default [`vocabulary.md`](../vocabulary.md). Entities are `type:name`. Call `list_entities`
 before you create one, so that `project:atlas` and `project:atlas-app` do not both appear. Prefer short, stable keys: `deadline`,
 `ask.staging`, `decision.database`.
 
