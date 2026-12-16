@@ -1,0 +1,42 @@
+name: cairn
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cairn
+      POSTGRES_USER: cairn
+      POSTGRES_PASSWORD: ${CAIRN_DB_PASSWORD:?set it in .env}
+    volumes: [ "pgdata:/var/lib/postgresql" ]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cairn -d cairn"]
+      interval: 10s
+      retries: 10
+
+  embed:
+    build:
+      context: ./embedder
+      args: { MODEL: "${CAIRN_EMBED_MODEL:-granite-107m}" }
+    restart: unless-stopped
+    environment:
+      CAIRN_EMBED_THREADS: "2"
+    mem_limit: 1500m
+
+  mcp:
+    build: ./server
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      embed: { condition: service_started }   # writes and word search work without it
+    environment:
+      CAIRN_DB_DSN: host=db dbname=cairn user=cairn password='${CAIRN_DB_PASSWORD}'
+      CAIRN_EMBED_URL: http://embed:8791
+      CAIRN_PUBLIC_URL: ${CAIRN_PUBLIC_URL:-http://127.0.0.1:8780}
+      CAIRN_ALLOWED_HOSTS: ${CAIRN_ALLOWED_HOSTS:-127.0.0.1:*,localhost:*}
+      CAIRN_ROUTED_TYPES: ${CAIRN_ROUTED_TYPES:-person,org,project,repo,customer,vendor}
+      CAIRN_MONITOR_PASSWORD: ${CAIRN_MONITOR_PASSWORD:-}
+    ports:
+      - "${CAIRN_BIND_IP:-127.0.0.1}:${CAIRN_HOST_PORT:-8780}:8780"
+
+volumes:
+  pgdata:

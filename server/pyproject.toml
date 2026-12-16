@@ -1,0 +1,19 @@
+[project]
+name = "cairn-memory"
+version = "0.1.0"
+description = "Shared, long-term memory for AI assistants: a temporal knowledge graph in PostgreSQL behind an MCP server"
+requires-python = ">=3.11"
+dependencies = ["mcp==2.3.0", "psycopg[binary]>=3.2", "uvicorn>=0.30", "anyio>=4"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-timeout>=2"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cairn"]
+
+[tool.setuptools.package-data]
+cairn = ["schema.sql"]

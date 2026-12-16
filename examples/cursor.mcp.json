@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cairn": {
+      "url": "http://127.0.0.1:8780/mcp",
+      "headers": { "Authorization": "Bearer ${env:CAIRN_TOKEN}" }
+    }
+  }
+}

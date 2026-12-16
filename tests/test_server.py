@@ -1,0 +1,124 @@
+"""The real server process over HTTP: keys, scopes, tools and errors. The embedding service is a small fake over HTTP."""
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from conftest import FakeEmbed
+
+from cairn import admin, db, retrieval
+
+SERVER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server")
+P = "project:atlas"
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
+
+
+@pytest.fixture
+def api(empty):
+    fake = FakeEmbed()
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, body=None):
+            out = json.dumps(fake(self.path, body)).encode()
+            self.send_response(200); self.end_headers(); self.wfile.write(out)
+
+        def do_GET(self):
+            self.reply()
+
+        def do_POST(self):
+            self.reply(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+
+        def log_message(self, *a):
+            pass
+    web = ThreadingHTTPServer(("127.0.0.1", 0), Handler); threading.Thread(target=web.serve_forever, daemon=True).start()
+    port = free_port()
+    env = {**os.environ, "PYTHONPATH": SERVER, "CAIRN_DB_DSN": db.DSN, "CAIRN_EMBED_URL": f"http://127.0.0.1:{web.server_port}", "CAIRN_BIND": "127.0.0.1", "CAIRN_PORT": str(port)}
+    proc = subprocess.Popen([sys.executable, "-m", "cairn.server"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def call(token, tool, **args):
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                                     "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"})
+        try:
+            r = json.loads(urllib.request.urlopen(req, timeout=30).read())["result"]
+        except urllib.error.HTTPError as e:
+            return e.code
+        if r.get("isError"):
+            return "error: " + r["content"][0]["text"]
+        s = r.get("structuredContent"); return s.get("result", s) if s is not None else json.loads(r["content"][0]["text"])
+    try:
+        for _ in range(120):
+            assert proc.poll() is None, "the server stopped"
+            try:
+                if call("none", "get_state", entity="x") == 401:
+                    break
+            except OSError:
+                time.sleep(.25)
+        else:
+            raise AssertionError("the server did not start")
+        yield call
+    finally:
+        proc.terminate(); proc.wait(10); web.shutdown()
+
+
+def test_the_whole_path(api):
+    alice, viewer = admin.create_key("alice"), admin.create_key("viewer", read_only=True)
+    assert api("wrong", "get_state", entity=P) == 401
+    a = api(alice, "record", entity=P, key="deadline", value="1 March", expected_head=None, sources=[{"kind": "user", "ref": "kickoff"}])
+    b = api(alice, "record", entity=P, key="deadline", value="15 March", expected_head=a["id"]); assert b["supersedes_id"] == a["id"]
+    assert "conflict" in api(alice, "record", entity=P, key="deadline", value="stale", expected_head=a["id"])
+    assert "scope" in api(viewer, "record", entity=P, key="x", value="y", expected_head=None)
+    st = api(viewer, "get_state", entity=P); assert [(f["value"], f["recorded_by"]) for f in st] == [("15 March", "alice")]  # the author comes from the key
+    assert [h["value"] for h in api(viewer, "history", entity=P, key="deadline")] == ["15 March", "1 March"]
+
+    ops = [{"op": "assert", "entity": P, "key": "ask.access", "type": "action", "topic": "access", "waiting_on": "them", "value": "Grant access to the staging server"},
+           {"op": "assert", "entity": P, "key": "ready", "type": "conclusion", "rule": "all_closed", "value": "pending", "depends_on": [f"{P}/ask.access"]},
+           {"op": "episode", "task": "kickoff", "summary": "asked for access", "entities": [P, "person:sam"]}]
+    c = api(alice, "commit_task", ops=ops, task="t-1", idempotency_key="k1")
+    assert api(alice, "commit_task", ops=ops, task="t-1", idempotency_key="k1")["replayed"] and "scope" in api(viewer, "commit_task", ops=ops)
+    f = api(viewer, "find_facts", type="action", state="open", waiting_on="them"); assert f["total"] == 1 and f["complete"]
+    r = api(alice, "commit_task", ops=[{"op": "set", "fact": f"{P}/ask.access", "expected_version": f["results"][0]["version"], "state": "done", "sources": [{"kind": "email", "ref": "<m3@example.com>"}]}])
+    assert r["affected"] == [{"fact": f"{P}/ready", "truth": "recorded"}]
+    rel = {(x["src"], x["rel"]) for x in api(viewer, "context", ref=f"{P}/ask.access", depth=2)["relationships"]}
+    assert {("evidence:email:m3@example.com", "RESOLVES"), (f"fact:{P}/ready", "DEPENDS_ON")} <= rel
+    assert {s["ref"]: s["state"] for s in api(viewer, "state_at", entity=P, at_event=c["event_id"])}[f"{P}/ask.access"] == "open"
+    assert len(api(viewer, "task_outcome", task="t-1")["events"]) == 1 and api(viewer, "check_messages", message_ids=["m3@example.com", "no@x"])["unknown"] == ["no@x"]
+    assert "invalid" in api(alice, "commit_task", ops=[{"op": "explode"}])
+
+    d = api(alice, "add_document", title="Notes", content="A long note about lanterns", entity=P); assert api(viewer, "get_document", ref=d["ref"])["content"] == "A long note about lanterns"
+    for _ in range(50):  # a new store builds its own index, without a command
+        s = api(viewer, "search", query="lanterns")
+        if s and "meaning" in s[0]["matched"]:
+            break
+        time.sleep(1)
+    assert "meaning" in s[0]["matched"]
+    admin.revoke("alice"); assert api(alice, "get_state", entity=P) == 401
+    assert not any(v for k, v in retrieval.check_consistency().items() if k != "texts_waiting_for_index")
+
+
+def test_monitoring_role_sees_numbers_only(store, monkeypatch):
+    import psycopg
+
+    from cairn import graph
+    monkeypatch.setenv("CAIRN_MONITOR_PASSWORD", "it's")
+    graph.commit([{"op": "assert", "entity": "project:secretname", "key": "ask", "type": "action", "waiting_on": "secretperson", "value": "confidential"}], "u", task="secrettask")
+    db.log_call("u", "search", 5, False, "conflict: project:secretname"); db.ensure_monitor_role(); db.ensure_monitor_role()
+    with db.connect() as c:
+        c.autocommit = True; c.execute("SET ROLE cairn_monitor")
+        views = [r["v"] for r in c.execute("SELECT viewname AS v FROM pg_views WHERE schemaname='mon'")]; assert len(views) >= 8
+        for v in views:
+            assert not any(w in str(c.execute(f"SELECT * FROM mon.{v}").fetchall()) for w in ("secret", "confidential")), v
+        for t in ("facts", "kg.fact", "kg.node", "episodes", "api_keys", "tool_calls"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(f"SELECT * FROM {t}")
