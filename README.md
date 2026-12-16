@@ -169,3 +169,8 @@ CAIRN_TEST_PG="host=127.0.0.1 port=5433 user=postgres" pytest tests
 
 Each test creates and drops its own database. Use a throwaway server, never one with real data.
 The tests in `test_embedding.py` are skipped unless the embedder's packages and models are installed.
+
+## License
+
+Copyright 2026 Vinayak Jaiwant Mooliyil. Licensed under the [Apache License, Version 2.0](LICENSE). The embedding models are downloaded
+separately and have their own licenses.
