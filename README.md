@@ -87,7 +87,6 @@ Edit that file, or start from an example for [research](examples/vocabularies/re
 - [Guide for assistants](docs/agent-guide.md): which tool to use, and how to write good facts
 - [Design](docs/design.md): data model, guarantees and limits
 - [Foundations](docs/foundations.md): the formal model, equations and algorithms
-- [Why not Apache AGE](docs/adr/0001-relational-graph-not-apache-age.md): the decision and the test behind it
 - [Operations](docs/operations.md): keys, sharing with a team, backups, changing the model
 
 ## Limits

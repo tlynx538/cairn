@@ -84,8 +84,7 @@ If the embedder is down, writes and the other kinds of search still work, and ne
 ## Why plain PostgreSQL
 
 The graph needs at most five hops, strict transactions, and backups that restore with standard tools. Foreign keys, unique constraints and
-recursive queries cover this without a second database. Apache AGE was tested and rejected: see
-[ADR 0001](adr/0001-relational-graph-not-apache-age.md).
+recursive queries cover this without a second database.
 
 ## Limits
 

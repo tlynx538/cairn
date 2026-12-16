@@ -1,4 +1,4 @@
-"""The tests that Apache AGE failed, repeated on the relational graph, with a copy of any Cairn database.
+"""Restore and race checks on a copy of any Cairn database.
 
 Dumps SOURCE, restores it into a new database, and checks that every graph read and write works there without repair.
 Concurrency (8 writers, one fact; 8 creators, one fact) is covered by tests/test_graph.py and repeated here on the RESTORED copy.

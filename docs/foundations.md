@@ -23,7 +23,7 @@ The engineering questions are:
 3. Can deterministic queries and hybrid semantic discovery coexist without confusing relevance with truth?
 4. Can this reduce agent calls and context consumption while preserving transactional integrity and recoverability?
 
-Cairn answers these questions using native PostgreSQL structures rather than a separate graph database. Apache AGE was evaluated and rejected for the restore and concurrency failures documented in [ADR 0001](adr/0001-relational-graph-not-apache-age.md).
+Cairn answers these questions using native PostgreSQL structures rather than a separate graph database. The graph needs few hops, strict transactions and backups that restore with standard tools, and relational tables provide all three.
 
 ## 2. Background and design principles
 
@@ -548,7 +548,7 @@ The principal benefit is not merely faster individual queries. It is the potenti
 
 1. [Design](design.md), [guide for assistants](agent-guide.md), [operations](operations.md).
 2. [Schema](../server/cairn/schema.sql), [graph transactions and rules](../server/cairn/graph.py), [retrieval](../server/cairn/retrieval.py), [vector lifecycle](../server/cairn/vectors.py), [embedder](../embedder/app.py), [MCP server](../server/cairn/server.py).
-3. [Tests](../tests), [graph validation](../validation/graph.py), [Apache AGE validation](../validation/age.py).
+3. [Tests](../tests), [graph validation](../validation/graph.py).
 
 ### External technical background
 
