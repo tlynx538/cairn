@@ -725,7 +725,7 @@
   {
    "type": "table",
    "title": "Current facts by type and state",
-   "description": "Type 'note' is free text that filters cannot see into",
+   "description": "Filters cannot see into notes. Long ones usually hold several statements: split them when someone works on them",
    "targets": [
     {
      "refId": "A",
@@ -736,7 +736,7 @@
      "editorMode": "code",
      "format": "table",
      "rawQuery": true,
-     "rawSql": "select type, coalesce(state,'-') as state, count(*) as facts, round(avg(chars)) as avg_characters, max(chars) as longest from mon.facts where invalid is null group by 1, 2 order by 3 desc"
+     "rawSql": "select case when type='note' and chars > 600 then 'note, over 600 characters' else type end as type, coalesce(state,'-') as state, count(*) as facts, round(avg(chars)) as avg_characters, max(chars) as longest from mon.facts where invalid is null group by 1, 2 order by 3 desc"
     }
    ],
    "fieldConfig": {
@@ -1026,7 +1026,7 @@
   {
    "type": "timeseries",
    "title": "Errors by type",
-   "description": "A conflict means two writers met and the second was told to re-read: expected in small numbers",
+   "description": "conflict: two writers met and the second was told to re-read, expected in small numbers. fact exists: an assistant used assert where revise was meant, so its instructions need a look",
    "targets": [
     {
      "refId": "A",
@@ -1145,15 +1145,56 @@
    }
   },
   {
+   "type": "table",
+   "title": "How assistants use it",
+   "description": "Real conflicts are normal. Wrong operations and refused input mean the instructions are unclear",
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${ds}"
+     },
+     "editorMode": "code",
+     "format": "table",
+     "rawQuery": true,
+     "rawSql": "select tool, count(*) as calls, count(*) filter (where error_type='conflict') as real_conflicts, count(*) filter (where error_type='fact exists, use revise') as wrong_operation,\n       count(*) filter (where error_type='invalid input') as refused_input, max(called_at) as last_call\nfrom mon.calls where $__timeFilter(called_at) group by 1 order by 2 desc"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   },
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${ds}"
+   },
+   "id": 23,
+   "gridPos": {
+    "h": 8,
+    "w": 24,
+    "x": 0,
+    "y": 44
+   }
+  },
+  {
    "type": "row",
    "title": "Knowledge growth",
    "collapsed": false,
-   "id": 23,
+   "id": 24,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 44
+    "y": 52
    },
    "panels": []
   },
@@ -1204,12 +1245,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 24,
+   "id": 25,
    "gridPos": {
     "h": 8,
     "w": 16,
     "x": 0,
-    "y": 45
+    "y": 53
    }
   },
   {
@@ -1245,12 +1286,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 25,
+   "id": 26,
    "gridPos": {
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 45
+    "y": 53
    }
   },
   {
@@ -1297,12 +1338,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 26,
+   "id": 27,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 0,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1349,12 +1390,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 27,
+   "id": 28,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 3,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1401,12 +1442,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 28,
+   "id": 29,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 6,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1453,12 +1494,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 29,
+   "id": 30,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 9,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1505,12 +1546,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 30,
+   "id": 31,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 12,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1557,12 +1598,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 31,
+   "id": 32,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 15,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1609,12 +1650,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 32,
+   "id": 33,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 18,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1661,12 +1702,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 33,
+   "id": 34,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 21,
-    "y": 53
+    "y": 61
    }
   },
   {
@@ -1702,12 +1743,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 34,
+   "id": 35,
    "gridPos": {
     "h": 8,
     "w": 8,
     "x": 0,
-    "y": 57
+    "y": 65
    }
   },
   {
@@ -1747,12 +1788,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 35,
+   "id": 36,
    "gridPos": {
     "h": 8,
     "w": 8,
     "x": 8,
-    "y": 57
+    "y": 65
    }
   },
   {
@@ -1792,24 +1833,24 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 36,
+   "id": 37,
    "gridPos": {
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 57
+    "y": 65
    }
   },
   {
    "type": "row",
    "title": "pgvector and PostgreSQL",
    "collapsed": false,
-   "id": 37,
+   "id": 38,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 65
+    "y": 73
    },
    "panels": []
   },
@@ -1857,12 +1898,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 38,
+   "id": 39,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 0,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -1909,12 +1950,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 39,
+   "id": 40,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 3,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -1977,12 +2018,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 40,
+   "id": 41,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 6,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -2029,12 +2070,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 41,
+   "id": 42,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 9,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -2081,12 +2122,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 42,
+   "id": 43,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 12,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -2133,12 +2174,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 43,
+   "id": 44,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 15,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -2197,12 +2238,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 44,
+   "id": 45,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 18,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -2265,12 +2306,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 45,
+   "id": 46,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 21,
-    "y": 66
+    "y": 74
    }
   },
   {
@@ -2317,12 +2358,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 46,
+   "id": 47,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 0,
-    "y": 70
+    "y": 78
    }
   },
   {
@@ -2369,12 +2410,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 47,
+   "id": 48,
    "gridPos": {
     "h": 4,
     "w": 3,
     "x": 3,
-    "y": 70
+    "y": 78
    }
   },
   {
@@ -2410,12 +2451,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 48,
+   "id": 49,
    "gridPos": {
     "h": 7,
     "w": 8,
     "x": 6,
-    "y": 70
+    "y": 78
    }
   },
   {
@@ -2476,12 +2517,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 49,
+   "id": 50,
    "gridPos": {
     "h": 7,
     "w": 16,
     "x": 0,
-    "y": 77
+    "y": 85
    }
   },
   {
@@ -2530,12 +2571,12 @@
     "type": "grafana-postgresql-datasource",
     "uid": "${ds}"
    },
-   "id": 50,
+   "id": 51,
    "gridPos": {
     "h": 8,
     "w": 24,
     "x": 0,
-    "y": 84
+    "y": 92
    }
   }
  ]

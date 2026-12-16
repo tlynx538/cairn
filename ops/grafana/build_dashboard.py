@@ -95,8 +95,8 @@ stat("Open, waiting on someone", f"select count(*) {CUR} and state='open' and wa
 stat("Overdue", f"select count(*) {CUR} and overdue", w=4, thresholds=WARN1)
 stat("Needs verification", f"select count(*) {CUR} and truth='needs_verification'", w=4, thresholds=WARN1, desc="Something these facts rest on has changed")
 stat("Contradictions", f"select count(*) {CUR} and truth='contradicted'", w=4, thresholds=WARN1, desc="Two sources disagree and nobody has resolved it")
-table("Current facts by type and state", f"select type, coalesce(state,'-') as state, count(*) as facts, round(avg(chars)) as avg_characters, max(chars) as longest {CUR} group by 1, 2 order by 3 desc", w=10,
-      desc="Type 'note' is free text that filters cannot see into")
+table("Current facts by type and state", f"select case when type='note' and chars > 600 then 'note, over 600 characters' else type end as type, coalesce(state,'-') as state, count(*) as facts, round(avg(chars)) as avg_characters, max(chars) as longest {CUR} group by 1, 2 order by 3 desc", w=10,
+      desc="Filters cannot see into notes. Long ones usually hold several statements: split them when someone works on them")
 table("Age of current facts", f"""select bucket as "recorded", count(*) as facts, count(verified_at) as checked_against_source from (
  select *, case when age(now(), recorded_at) < '7 days' then '1. last week' when age(now(), recorded_at) < '30 days' then '2. last month' when age(now(), recorded_at) < '90 days' then '3. last quarter' else '4. older' end as bucket {CUR}) s
  group by 1 order by 1""", w=8, desc="Recording is not verification: the second number counts facts checked against the real source")
@@ -115,11 +115,16 @@ select $__timeGroupAlias(called_at, $__interval), percentile_cont(0.5) within gr
 from mon.calls where $__timeFilter(called_at) group by 1 order by 1""", "ms")
 ts("Errors by type", """
 select $__timeGroupAlias(called_at, $__interval), error_type as metric, count(*) as value
-from mon.calls where $__timeFilter(called_at) and not ok group by 1, 2 order by 1""", bars=True, stack=True, desc="A conflict means two writers met and the second was told to re-read: expected in small numbers")
+from mon.calls where $__timeFilter(called_at) and not ok group by 1, 2 order by 1""", bars=True, stack=True, desc="conflict: two writers met and the second was told to re-read, expected in small numbers. fact exists: an assistant used assert where revise was meant, so its instructions need a look")
 table("Per tool", """
 select tool, count(*) as calls, percentile_cont(0.5) within group (order by duration_ms) as p50, percentile_cont(0.95) within group (order by duration_ms) as p95,
        round(avg(result_chars)/4) as avg_tokens, round(max(result_chars)/4) as max_tokens, count(*) filter (where not ok) as errors
 from mon.calls where $__timeFilter(called_at) group by 1 order by 2 desc""", w=24, h=9, units={"p50": "ms", "p95": "ms"}, desc="Tokens returned to agents, estimated as characters / 4")
+
+table("How assistants use it", """
+select tool, count(*) as calls, count(*) filter (where error_type='conflict') as real_conflicts, count(*) filter (where error_type='fact exists, use revise') as wrong_operation,
+       count(*) filter (where error_type='invalid input') as refused_input, max(called_at) as last_call
+from mon.calls where $__timeFilter(called_at) group by 1 order by 2 desc""", w=24, h=8, desc="Real conflicts are normal. Wrong operations and refused input mean the instructions are unclear")
 
 # ---------------------------------------------------------------- growth
 row("Knowledge growth")
