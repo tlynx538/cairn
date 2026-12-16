@@ -16,6 +16,12 @@ from .graph import TRACKED, Invalid, _time, norm_ref, settle
 EXTRA = "f.type, f.truth, f.state, f.waiting_on, f.owner, f.topic, f.due_on, f.valid_from, f.valid_to, f.occurred_at, f.verified_at, f.verified_by, f.event_id AS version"
 
 
+def source_ref(ref: str) -> str:
+    """'ticket:ABC-12' names its kind; a bare message-id is an email."""
+    kind, sep, rest = ref.strip().partition(":")
+    return norm_ref(kind, rest) if sep and rest and re.fullmatch(r"[a-z_]+", kind) else norm_ref("email", ref)
+
+
 def head() -> dict:
     with db.connect() as c:
         return c.execute("SELECT e.* FROM kg.head h JOIN kg.event e ON e.id=h.event_id").fetchone() or {}
@@ -210,9 +216,9 @@ def state_at(at_event: int | None = None, at: str | None = None, entity: str | N
     return sorted(cur, key=lambda s: s["ref"])
 
 
-def check_messages(ids: list[str]) -> dict:
-    """Which messages Cairn has already seen in any revision or event. Used to find unprocessed mail and avoid duplicates."""
-    want = {i: norm_ref("email", i) for i in ids}
+def check_sources(refs: list[str]) -> dict:
+    """Which sources Cairn has already seen in any revision or event. Used to find unprocessed ones and avoid duplicates."""
+    want = {i: source_ref(i) for i in refs}
     with db.connect() as c:
         have = {r["ref"] for r in c.execute("SELECT ref FROM kg.node WHERE kind='evidence' AND ref = ANY(%s)", (list(want.values()),))}
     return {"known": [i for i, r in want.items() if r in have], "unknown": [i for i, r in want.items() if r not in have]}
@@ -258,7 +264,8 @@ def codes(query: str) -> list[str]:
 def named_entity(c, query: str) -> str | None:
     """The single entity named in the query (whole name, or a distinctive first word). None if unsure."""
     q = f" {' '.join(re.sub(r'[^a-z0-9]+', ' ', query.lower()).split())} "
-    refs = [r["ref"] for r in c.execute("SELECT DISTINCT entity AS ref FROM kg.current WHERE split_part(entity, ':', 1) = ANY(%s)", (ROUTED,))]
+    refs = [r["ref"] for r in c.execute("SELECT DISTINCT entity AS ref FROM kg.current")]
+    refs = [r for r in refs if (r.split(":", 1)[0] in ROUTED if ROUTED else not r.startswith("topic:"))]
     names = {r: " ".join(re.sub(r"[^a-z0-9]+", " ", r.split(":", 1)[1]).split()) for r in refs}
     full = [r for r, n in names.items() if f" {n} " in q]
     full = [r for r in full if not any(r != o and f" {names[r]} " in f" {names[o]} " for o in full)]  # longest name wins
@@ -271,8 +278,9 @@ def named_entity(c, query: str) -> str | None:
     return hit[0] if len(hit) == 1 else None
 
 
-# Types whose name in a question means "this one" (a topic called "home" should not capture every question about home).
-ROUTED = [t.strip() for t in os.environ.get("CAIRN_ROUTED_TYPES", "person,org,project,repo,customer,vendor").split(",") if t.strip()]
+# Naming one of these in a question means "this one". Default: every type but topic, because a topic called "home" should not
+# capture every question about home.
+ROUTED = [t.strip() for t in os.environ.get("CAIRN_ROUTED_TYPES", "").split(",") if t.strip()]
 COMMON = set("home house global best good first classic modern design light natural royal golden green blue red black white international group company world one star sun data open team main project work new test".split())
 
 SEARCH = """

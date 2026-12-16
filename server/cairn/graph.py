@@ -364,11 +364,11 @@ class Tx:
                         self.recompute.add(n)
 
     def op_evidence(self, op):
-        """Register something we processed (e.g. a message) even when it changed no fact."""
+        """Register a source we processed (a message, a ticket, a file) even when it changed no fact."""
         n = self.node("evidence", norm_ref(op.get("kind") or "email", op.get("ref") or ""))
         self.log("evidence", n, reason=op.get("note"))
         if op.get("responds_to"):
-            self.op_link({"src": f"evidence:{op.get('kind') or 'email'}:{op['ref']}", "rel": "RESPONDS_TO", "dst": f"evidence:email:{op['responds_to']}"})
+            self.op_link({"src": f"evidence:{op.get('kind') or 'email'}:{op['ref']}", "rel": "RESPONDS_TO", "dst": f"evidence:{op.get('kind') or 'email'}:{op['responds_to']}"})
         return {"evidence": norm_ref(op.get("kind") or "email", op["ref"])}
 
     def op_document(self, op):

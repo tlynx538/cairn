@@ -56,32 +56,32 @@ def consistent():
 
 
 def test_future_fact_before_at_and_after_its_dates(store):
-    middle = at(1100); go(add("price", "USD 12 winter", valid_from=at(700), valid_to=at(1500), sources=MAIL, topic="prices"))
+    middle = at(1100); go(add("cost", "USD 12 winter", valid_from=at(700), valid_to=at(1500), sources=MAIL, topic="budget"))
     def seen():
-        return ("price" in facts(), retrieval.find_facts({"topic": "prices"})["total"], any(r["title"].endswith("price") for r in retrieval.search("winter")),
+        return ("cost" in facts(), retrieval.find_facts({"topic": "budget"})["total"], any(r["title"].endswith("cost") for r in retrieval.search("winter")),
                 len([n for n in retrieval.context(A)["nodes"] if n["kind"] == "fact"]), len([n for n in retrieval.context("evidence:email:m1@x")["nodes"] if n["kind"] == "fact"]), len(retrieval.state_at(entity=A)))
     assert seen() == (False, 0, False, 0, 0, 0)
-    assert retrieval.find_facts({"topic": "prices", "valid_at": middle})["total"] == 1      # a scheduled fact can still be found on purpose
+    assert retrieval.find_facts({"topic": "budget", "valid_at": middle})["total"] == 1      # a scheduled fact can still be found on purpose
     wait(800); assert seen() == (True, 1, True, 1, 1, 1)
     wait(800); assert seen() == (False, 0, False, 0, 0, 0)
     assert [x["op"] for e in reversed(retrieval.events()["events"]) for x in e["changes"]] == ["assert", "activate", "expire"]
-    assert retrieval.find_facts({"topic": "prices", "valid_at": middle})["total"] == 1; consistent()
+    assert retrieval.find_facts({"topic": "budget", "valid_at": middle})["total"] == 1; consistent()
 
 
 def test_a_future_date_cannot_hide_what_holds_now(store):
-    go(add("price", "USD 10"))
-    for o in (op("revise", "price", value="USD 12", valid_from=at(60000)), op("set", "price", valid_from=at(60000))):
+    go(add("cost", "USD 10"))
+    for o in (op("revise", "cost", value="USD 12", valid_from=at(60000)), op("set", "cost", valid_from=at(60000))):
         with pytest.raises(Invalid, match="own key"):
             go(o)
-    go(add("price.2027", "USD 12", valid_from=at(60000)))
+    go(add("cost.2027", "USD 12", valid_from=at(60000)))
     with pytest.raises(graph.Conflict, match="it starts"):
-        go(add("price.2027", "USD 13"))
-    assert list(facts()) == ["price"]
+        go(add("cost.2027", "USD 13"))
+    assert list(facts()) == ["cost"]
 
 
 def test_time_alone_changes_conclusions(store):
     """No agent writes anything after the first commit."""
-    go(act("a", "done"), act("b", valid_from=at(700)), act("c"), add("basis", "terms", valid_to=at(700)), add("plan", "order", type="conclusion", depends_on=[f"{A}/basis"]),
+    go(act("a", "done"), act("b", valid_from=at(700)), act("c"), add("basis", "terms", valid_to=at(700)), add("plan", "go ahead", type="conclusion", depends_on=[f"{A}/basis"]),
        rule("all", "all_closed", "a"), link("all", "c", valid_from=at(700)), rule("any", "any_open", "a", "b"))
     assert res("all") == (True, "recorded") and res("any") == (None, "needs_verification") and facts()["plan"]["truth"] == "recorded"
     wait(800)
@@ -156,15 +156,15 @@ def test_paging_restarts_when_anything_changed(store):
 
 def test_entity_scope_is_exact(store):
     for e in ("org:nord", "org:nord-living"):
-        db.record(e, "status", "chairs wanted", "u", None); db.add_document(f"Chairs {e}", "chairs", "u", e, "finding")
-    assert {r["entity"] for r in retrieval.search("chairs", entity="org:nord")} == {"org:nord"}
-    assert {r["entity"] for r in retrieval.search("chairs", entity="org:")} == {"org:nord", "org:nord-living"}
+        db.record(e, "status", "kites wanted", "u", None); db.add_document(f"Kites {e}", "kites", "u", e, "finding")
+    assert {r["entity"] for r in retrieval.search("kites", entity="org:nord")} == {"org:nord"}
+    assert {r["entity"] for r in retrieval.search("kites", entity="org:")} == {"org:nord", "org:nord-living"}
     assert len(db.list_documents("org:nord")) == 1 and len(db.list_documents("org:")) == 2
     assert len(retrieval.get_state("org:nord")) == retrieval.find_facts({"entity": "org:nord"})["total"] == 1
 
 
 def test_an_episode_is_found_under_every_entity(store):
-    go({"op": "episode", "task": "fair", "summary": "met makers about lanterns", "entities": ["org:one", "org:two", "org:three"]})
+    go({"op": "episode", "task": "meeting", "summary": "talked about lanterns", "entities": ["org:one", "org:two", "org:three"]})
     for v in ("one", "two", "three"):
         assert [r["kind"] for r in retrieval.search("lanterns", entity=f"org:{v}")] == ["episode"]
         assert any(n["kind"] == "episode" for n in retrieval.context(f"org:{v}")["nodes"])

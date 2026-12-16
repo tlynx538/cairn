@@ -19,8 +19,8 @@ def m(request):
 
 
 def texts():
-    r = random.Random(3); w = "chair sofá 椅子 ACM-2627 12.5 {\"id\":1234,\"url\":\"https://x.example/a_b\"} \n\n \t … 🪑 pièce; end.".split(" ")
-    yield from ("", " ", "short", "x" * 9000, "椅子" * 3000, "\n" * 5000, "🪑" * 2000, "á" * 3000, '{"k":"' + "0123456789abcdef" * 900 + '"}')
+    r = random.Random(3); w = "kite café 凧 ABC-4821 12.5 {\"id\":1234,\"url\":\"https://x.example/a_b\"} \n\n \t … 🪑 pièce; end.".split(" ")
+    yield from ("", " ", "short", "x" * 9000, "凧" * 3000, "\n" * 5000, "🪑" * 2000, "á" * 3000, '{"k":"' + "0123456789abcdef" * 900 + '"}')
     for n in (600, 5000):
         yield "".join(r.choice(w) + r.choice(["", " ", "\n"]) for _ in range(n))
 
@@ -35,20 +35,20 @@ def test_split_loses_nothing_and_fits(m):
 
 def test_no_silent_truncation(m):
     with pytest.raises(ValueError, match="limit is 512"):
-        m.embed(["chair " * 2000], "passage")
-    assert m.embed(["chair " * 2000], "query")[2] == [0]  # a query is cut, and says so
+        m.embed(["kite " * 2000], "passage")
+    assert m.embed(["kite " * 2000], "query")[2] == [0]  # a query is cut, and says so
 
 
 def test_long_text_is_read_to_the_end(m):
-    a = "chairs and tables. " * 80; v, n, _ = m.embed([a, a + "The warranty is twelve years."], "passage")
+    a = "kites and bridges. " * 80; v, n, _ = m.embed([a, a + "The warranty is twelve years."], "passage")
     assert n[0] > 128 and float(v[0] @ v[1]) < 0.9999  # a model that stops at 128 tokens cannot tell these apart
 
 
 def test_batching_does_not_change_vectors(m):
-    t = ["a chair", "una silla de madera " * 30, "x"]; a, b = m.embed(t, "passage", 1)[0], m.embed(t, "passage", 3)[0]
+    t = ["a kite", "una cometa de papel " * 30, "x"]; a, b = m.embed(t, "passage", 1)[0], m.embed(t, "passage", 3)[0]
     assert abs(a - b).max() < 1e-4
 
 
 def test_languages(m):
-    v = m.embed(["Who owes us photos?", "¿Quién nos debe fotos?", "Quem nos deve fotos?", "The factory closes for holidays in February."], "query")[0]
+    v = m.embed(["Who has to review this?", "¿Quién tiene que revisar esto?", "Quem precisa revisar isto?", "The library closes for holidays in February."], "query")[0]
     assert min(v[0] @ v[1], v[0] @ v[2]) > v[0] @ v[3]
