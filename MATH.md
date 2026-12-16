@@ -2,7 +2,7 @@
 
 An incrementally maintained temporal knowledge graph for agentic retrieval.
 
-This report formalizes the data model, update semantics, retrieval algorithms and computational costs of the implemented system. All worked examples are fictional. For a shorter description, see [design.md](design.md).
+This report formalizes the data model, update semantics, retrieval algorithms and computational costs of the implemented system. All worked examples are fictional. For a shorter description, see [design.md](docs/design.md).
 
 ## Abstract
 
@@ -546,9 +546,9 @@ The principal benefit is not merely faster individual queries. It is the potenti
 
 ### Implementation
 
-1. [Design](design.md), [guide for assistants](agent-guide.md), [operations](operations.md).
-2. [Schema](../server/cairn/schema.sql), [graph transactions and rules](../server/cairn/graph.py), [retrieval](../server/cairn/retrieval.py), [vector lifecycle](../server/cairn/vectors.py), [embedder](../embedder/app.py), [MCP server](../server/cairn/server.py).
-3. [Tests](../tests), [graph validation](../validation/graph.py).
+1. [Design](docs/design.md), [guide for assistants](docs/agent-guide.md), [operations](docs/operations.md).
+2. [Schema](server/cairn/schema.sql), [graph transactions and rules](server/cairn/graph.py), [retrieval](server/cairn/retrieval.py), [vector lifecycle](server/cairn/vectors.py), [embedder](embedder/app.py), [MCP server](server/cairn/server.py).
+3. [Tests](tests), [graph validation](validation/graph.py).
 
 ### External technical background
 

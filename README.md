@@ -8,6 +8,8 @@ assistant learns in one tool today, another assistant can use in a different too
 It runs on your own computer or server. Claude Code, Codex, Cursor and anything else that speaks
 [MCP](https://modelcontextprotocol.io) over HTTP can connect to it.
 
+[The math behind it](#the-math-behind-it) · [Quick start](#quick-start) · [Make it yours](#make-it-yours-the-vocabulary) · [Documentation](#documentation)
+
 > **Status:** early. The tests pass, but the API may still change.
 
 ## What it is good for
@@ -34,12 +36,73 @@ in one transaction:
 
 Lists and counts read the graph. Search is only for finding a starting point.
 
+## The math behind it
+
+This is the short version. [MATH.md](MATH.md) has the full model, with definitions, algorithms, costs and limits.
+
+**The memory is three structures that change together.** After event $n$,
+
+```math
+\mathcal{K}_n = \left( G_n,\; L_n,\; V_n \right)
+```
+
+where $G_n$ is the graph of current facts, $L_n$ the ordered history and $V_n$ the search index.
+
+**A change touches only what it affects.** Let $M_n(f)$ be the stored state of fact $f$, and $U_n$ the facts that a task changes, including the
+conclusions that depend on them:
+
+```math
+M_{n+1}(f) =
+\begin{cases}
+\mathrm{apply}\left( M_n(f),\, \Delta_f \right), & f \in U_n \\[4pt]
+M_n(f), & f \notin U_n
+\end{cases}
+```
+
+Reading the present never requires replaying the past. Replaying the past must give exactly the present, and Cairn checks that every hour:
+
+```math
+\mathrm{fold}\left( \mathrm{apply},\; M_0,\; \Delta_1, \ldots, \Delta_n \right) = M_n
+```
+
+**Small facts keep storage linear.** Adding $n$ statements of length $b$ to a note that is copied on every edit costs quadratic space. Storing
+each statement once, with event metadata of size $c$, does not:
+
+```math
+\underbrace{\frac{b\,n(n+1)}{2}}_{\text{growing note}} = \Theta\left( b\,n^2 \right)
+\qquad \text{versus} \qquad
+\underbrace{n(b+c)}_{\text{separate facts}} = \Theta\left( n(b+c) \right)
+```
+
+**"I don't know" is a valid answer.** A conclusion with the rule `all_closed` looks at its inputs, of which $o$ are open, $u$ are unknown and $m$
+exist in total:
+
+```math
+\mathrm{allClosed} =
+\begin{cases}
+\text{false}, & o > 0 \\[4pt]
+\text{unknown}, & o = 0 \;\text{ and }\; (u > 0 \;\text{ or }\; m = 0) \\[4pt]
+\text{true}, & \text{otherwise}
+\end{cases}
+```
+
+An input becomes unknown when it is retracted, expired, contradicted or needs checking. Having no inputs is also unknown, not true.
+
+**Search combines evidence by rank.** Meaning, words, exact codes and message-ids each produce their own ranking. A result found at rank $r$ by one
+of them earns a share of the final score, and a missing term counts as zero:
+
+```math
+S = \frac{1}{60 + r_{\text{meaning}}} + \frac{1}{60 + r_{\text{words}}} + \frac{2}{60 + r_{\text{code}}} + \frac{4}{60 + r_{\text{message}}}
+```
+
+The score says how relevant a result is, not whether it is true.
+
 ## Quick start
 
 You need Docker with Compose. The first build downloads an embedding model. After that, no text leaves your machine.
 
 ```bash
-git clone <this repository> cairn && cd cairn
+git clone https://github.com/tlynx538/cairn && cd cairn
 cp .env.example .env && chmod 600 .env
 openssl rand -hex 32                  # paste the result after CAIRN_DB_PASSWORD= in .env
 docker compose up -d --build
@@ -86,7 +149,7 @@ Edit that file, or start from an example for [research](examples/vocabularies/re
 
 - [Guide for assistants](docs/agent-guide.md): which tool to use, and how to write good facts
 - [Design](docs/design.md): data model, guarantees and limits
-- [Foundations](docs/foundations.md): the formal model, equations and algorithms
+- [The math](MATH.md): the full formal model, equations, algorithms and costs
 - [Operations](docs/operations.md): keys, sharing with a team, backups, changing the model
 
 ## Limits

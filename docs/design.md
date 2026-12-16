@@ -1,5 +1,7 @@
 # Design
 
+For the formal model and equations, see [MATH.md](../MATH.md).
+
 ```
 assistants -> MCP server (server.py) -> graph.py (writes) / retrieval.py (reads) -> PostgreSQL
                                             \-> vectors.py -> embedder (local model)
