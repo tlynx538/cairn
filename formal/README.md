@@ -8,6 +8,8 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 | `CairnFormal/Score.lean` | C4 to C6, and that the C5 bound is tight | - |
 | `CairnFormal/Learn.lean` | C7, C8 | every divisor is positive (part of C7) |
 | `CairnFormal/Select.lean` | C9 to C13 | C9 |
+| `CairnFormal/Rules.lean` | the two truth rules in the memory model | both rules, the input partition, and that recomputing keeps verification |
+| `CairnFormal/Maintain.lean` | one commit: replay, locality, spread along `DEPENDS_ON` | the log rebuilds the memory; facts outside the dependency cone are unchanged |
 
 **How it works.** Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
 
@@ -17,7 +19,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 - If a claim needs a new assumption, change the model document too.
 - In Lean `x / 0 = 0`. Prove divisors positive separately.
 
-**Next:** C4, C5 and C6 (short algebra), then C1, C7 and C8, then C10 to C13, and C2 and C3 last.
+**Next:** cycles, the size bound, and late news in the memory model; C4, C5 and C6 for the score.
 
 Checking the proofs is optional. The first check downloads Lean and the Mathlib modules this package imports, which takes several gigabytes, and later checks reuse that cache. Nothing else in Cairn runs this.
 

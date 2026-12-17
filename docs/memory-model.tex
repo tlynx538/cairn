@@ -1,0 +1,554 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{example}{Example}
+
+\newcommand{\NN}{\mathbb{N}}
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\holds}{\operatorname{holds}}
+\newcommand{\unsound}{\operatorname{unsound}}
+\newcommand{\apply}{\operatorname{apply}}
+\newcommand{\fold}{\operatorname{fold}}
+\newcommand{\clip}{\operatorname{clip}}
+\newcommand{\tok}{\operatorname{tokens}}
+
+\title{Cairn\\[0.4em]
+\large A mathematical model of shared memory}
+\author{}
+\date{17 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Cairn is a shared memory for several assistants. This note states that memory as a mathematical object: what is stored, how a commit changes it, which questions about the present have exact answers, and which questions are only ranked. The budgeted read in the last section is a proposal. It is not what the server does today. Nothing here is a proof.
+\end{abstract}
+
+\section{The problem}
+\label{sec:problem}
+
+Several assistants, in different tools and on different days, record what they learn about the same work. A later assistant has to answer four kinds of question.
+
+\begin{enumerate}
+\item What holds now?
+\item Why is it believed, and when was it last checked against the outside world?
+\item Which conclusions became unknown because something they rest on changed?
+\item What was known at an earlier event?
+\end{enumerate}
+
+The memory is organized so that the first, third and fourth have exact answers, and so that a list is the whole list. Finding a passage that looks similar is a different question. Its answer is a ranking, and a ranking is not a statement of truth.
+
+Write \(\mathcal{K}_n\) for the memory after \(n\) committed events. The obligations of the organization are the following. Section~\ref{sec:props} states them again as propositions, in the form a later proof would use.
+
+\begin{enumerate}
+\item \textbf{The present is the log.} Replaying the events from the empty memory yields the maintained present.
+\item \textbf{A change is local.} An event rewrites the facts it names and the conclusions that depend on those facts. Every other fact keeps its record.
+\item \textbf{Unknown stays unknown.} A missing, retracted, expired or unchecked input is not treated as a completed input. A conclusion with no inputs is unknown.
+\item \textbf{A filter has a complete answer.} The set of current facts matching a stored condition is determined by the graph. The answer reports that set and its cardinality.
+\item \textbf{Usefulness is not truth.} A score used to choose what to show cannot change a fact, its state, its truth label or its links.
+\end{enumerate}
+
+The vocabulary of an installation, which names mean ``project'' or ``waiting on us'', is outside the model. The engine compares those strings and does not interpret them.
+
+\section{Sorts}
+\label{sec:sorts}
+
+\begin{definition}[Time and events]
+Clock times form a totally ordered set \(\mathbb{T}\), extended by \(-\infty < t < +\infty\) for every \(t \in \mathbb{T}\). Events are numbered by \(n \in \NN\), with \(n = 0\) the empty memory. The clock time at which event \(n \ge 1\) is applied is written \(t_n\).
+\end{definition}
+
+\begin{definition}[Nodes]
+A node kind is one of
+\[
+\mathsf{entity},\;
+\mathsf{fact},\;
+\mathsf{evidence},\;
+\mathsf{document},\;
+\mathsf{episode}.
+\]
+A node is a pair \((\kappa,\rho)\) of a kind and a reference string. References of a given kind are unique. A fact reference has the form \(e/k\), where \(e\) is an entity reference containing no slash and \(k\) is a key containing no slash.
+\end{definition}
+
+\begin{definition}[Fact types, state and truth]
+The fact types and the stateful types are
+\begin{align*}
+\mathcal{T}
+&= \{\mathsf{note},\mathsf{attribute},\mathsf{action},
+    \mathsf{blocker},\mathsf{hold},\mathsf{decision},\mathsf{conclusion}\},\\
+\mathcal{T}_{s}
+&= \{\mathsf{action},\mathsf{blocker},\mathsf{hold}\}.
+\end{align*}
+A state is an element of \(\{\mathsf{open},\mathsf{done},\mathsf{cancelled},\bot\}\). A truth label is an element of
+\[
+\{\mathsf{recorded},\;\mathsf{needs\_verification},\;\mathsf{contradicted}\}.
+\]
+An invalidity mark is an element of \(\{\varnothing,\mathsf{retracted},\mathsf{expired},\mathsf{late}\}\). A rule name is an element of \(\{\bot,\mathsf{all\_closed},\mathsf{any\_open}\}\).
+\end{definition}
+
+\begin{definition}[Maintained record]
+The record of a fact \(f\) at event \(n\) is
+\[
+M_n(f)
+=
+\bigl(
+  r_n(f),\;
+  \tau_n(f),\;
+  \sigma_n(f),\;
+  \alpha_n(f),\;
+  \iota_n(f),\;
+  \rho_n(f),\;
+  [a_n(f),\, b_n(f)),\;
+  \nu_n(f),\;
+  \pi_n(f)
+\bigr).
+\]
+Here \(r_n(f)\) is the current text revision, \(\tau\) the type, \(\sigma\) the state, \(\alpha\) the truth label, \(\iota\) the invalidity mark, \(\rho\) the rule, and \([a,b)\) the validity interval, with a missing endpoint read as \(\pm\infty\). The integer \(\nu_n(f)\) is the event that last changed the record. The payload \(\pi_n(f)\) holds the remaining fields: who must act, the owner, the topic, the due date, when the fact occurred, who verified it and when. These fields are stored and filtered. They do not by themselves change another fact.
+
+The record is well formed when
+\begin{align*}
+\sigma_n(f) = \bot
+&\;\Longleftrightarrow\;
+\tau_n(f) \notin \mathcal{T}_{s},\\
+\rho_n(f) \ne \bot
+&\;\Longrightarrow\;
+\tau_n(f) = \mathsf{conclusion}.
+\end{align*}
+A typed fact, every type other than \(\mathsf{note}\), has a text of at most \(600\) characters and states one thing. A note may be longer. A filter can see the key of a note and cannot see inside its text.
+\end{definition}
+
+\begin{definition}[Revisions]
+A revision is an immutable text, with an author, a recorded time, optional structured data, and a predecessor. For each fact the predecessor relation is a finite chain: every revision has at most one successor, and each pair \((e,k)\) has at most one revision with no predecessor. The current revision \(r_n(f)\) is the last element of that chain. Revising a fact appends a revision. It does not alter an earlier one.
+\end{definition}
+
+\begin{definition}[Links]
+The relationship names are
+\begin{align*}
+\mathcal{R}
+=
+\{
+&
+\mathsf{BELONGS\_TO},\;
+\mathsf{SUPPORTED\_BY},\;
+\mathsf{DEPENDS\_ON},\;
+\mathsf{BLOCKS},\;
+\mathsf{RESOLVES},\\
+&
+\mathsf{CONTRADICTS},\;
+\mathsf{RESPONDS\_TO},\;
+\mathsf{APPLIES\_TO},\;
+\mathsf{RELATED\_TO}
+\}.
+\end{align*}
+Only \(\mathsf{DEPENDS\_ON}\) carries change from one fact to another.
+
+An explicit edge has a source, a name, a target, the event that opened it, and either the event that closed it or \(\bot\). At event \(n\) there is at most one unclosed edge for each triple \((\mathrm{src},\mathrm{rel},\mathrm{dst})\). Closing an edge writes that event into the edge. The edge row remains. Two further links are derived rather than stored as edges:
+\begin{itemize}
+\item \(f\) \(\mathsf{BELONGS\_TO}\) its entity while \(f\) holds;
+\item \(f\) \(\mathsf{SUPPORTED\_BY}\) an evidence node of its current revision while \(f\) holds. Evidence of an older revision stays on that revision.
+\end{itemize}
+A \(\mathsf{CONTRADICTS}\) edge is stored once. It has no validity interval. While it is unclosed, both facts have truth label \(\mathsf{contradicted}\).
+\end{definition}
+
+\section{The memory at event \texorpdfstring{\(n\)}{n}}
+\label{sec:state}
+
+\begin{definition}[The three components]
+\[
+\mathcal{K}_n = (G_n,\, L_n,\, V_n).
+\]
+\(G_n\) is the graph of nodes, the map \(M_n\) and the edges. \(L_n = (E_1,\ldots,E_n)\) is the log. \(V_n\) is the search index. The index may omit vectors for text that \(G_n\) and \(L_n\) already contain. Words, codes and filters do not wait for those vectors.
+\end{definition}
+
+\begin{definition}[An event]
+Event \(E_n\), for \(n \ge 1\), is a record
+\[
+E_n
+=
+\bigl(
+  n,\;
+  n-1,\;
+  \mathrm{actor}(E_n),\;
+  \mathrm{task}(E_n),\;
+  \mathrm{digest}(E_n),\;
+  (\delta_{n,1},\ldots,\delta_{n,m_n})
+\bigr).
+\]
+The predecessor of event \(n\) is event \(n-1\), and event \(1\) has none. Each delta \(\delta_{n,j}\) names an operation and the old and new values of the fields it changed. Deltas store references and field changes. They do not copy the fact's text. The head of the log is the pointer \(n\), not a snapshot of \(G_n\).
+\end{definition}
+
+\begin{definition}[What holds]
+At clock time \(t\), after event \(n\),
+\[
+\holds_n(f,t)
+\;\Longleftrightarrow\;
+\iota_n(f) = \varnothing
+\;\text{and}\;
+a_n(f) \le t < b_n(f).
+\]
+The current facts are \(C_n(t) = \{\, f \mid \holds_n(f,t) \,\}\). An explicit edge is in effect at \(t\) when it is unclosed and its own interval contains \(t\). Support is current only when the evidence is attached to \(r_n(f)\) and \(f\) holds.
+\end{definition}
+
+Recording a fact and checking it against the world are different fields. A fact may have truth label \(\mathsf{recorded}\) and still have no verification time. An absent fact is not evidence that the world has no such fact.
+
+\section{A commit}
+\label{sec:commit}
+
+A task is a finite sequence of operations, of length between \(1\) and \(500\). The operations are \(\mathsf{assert}\), \(\mathsf{revise}\), \(\mathsf{set}\), \(\mathsf{retract}\), \(\mathsf{verify}\), \(\mathsf{contradict}\), \(\mathsf{link}\), \(\mathsf{unlink}\), \(\mathsf{evidence}\) and \(\mathsf{episode}\). A field an operation does not read refuses the whole task, and nothing is written.
+
+\begin{definition}[Version check]
+A fact operation that names a stored version \(v\) is applicable to \(f\) only when \(\nu_n(f) = v\), or when this same event has already updated \(f\) by an operation. The single-note operation \(\mathsf{record}\) compares the revision identity \(r_n(f)\) instead. If the check fails, the whole task is refused.
+\end{definition}
+
+\begin{definition}[Idempotency]
+A key \(\kappa\) is bound to the digest of the actor, the task name, the event type, the operations and the stated occurrence time. If \(\kappa\) is already bound to that digest, the commit returns the original event and appends nothing. If \(\kappa\) is bound to a different digest, the commit is refused.
+\end{definition}
+
+\begin{definition}[The transition]
+A task accepted at head \(n\), at clock time \(t_{n+1}\), produces one event \(E_{n+1}\) and a set \(U_{n+1}\) of facts whose records change. For every fact \(f\),
+\begin{equation}
+\label{eq:local}
+M_{n+1}(f)
+=
+\begin{cases}
+\apply\bigl(M_n(f),\, \Delta_f\bigr), & f \in U_{n+1},\\[4pt]
+M_n(f), & f \notin U_{n+1}.
+\end{cases}
+\end{equation}
+The log grows by concatenation, \(L_{n+1} = L_n \mathbin{+\mkern-6mu+} (E_{n+1})\), and the head becomes \(n+1\). The graph, the event and the passage rows of the new text commit together. Vectors for that text may be filled later. Passage rows still match by words and codes while they wait.
+
+\(U_{n+1}\) contains the facts named by the operations and the facts reached from them by the maintenance rules of Section~\ref{sec:truth}. Before the task is applied, any validity bound that has already fallen due is recorded as its own event, so \(t_{n+1}\) sees those facts as already started or ended.
+\end{definition}
+
+\begin{definition}[Late news]
+If a revision names an occurrence time strictly earlier than the occurrence time of the current fact, and both times are known, the current record is left unchanged. The older text is stored as a new fact, marked \(\mathsf{late}\), with validity ending at the current fact's occurrence time, and related to it by \(\mathsf{RELATED\_TO}\).
+\end{definition}
+
+Same text and same data on \(\mathsf{revise}\) keep the current revision and add any new evidence to it. A new text clears the verification fields, and it leaves the truth label \(\mathsf{contradicted}\) in place when that is the current label.
+
+\section{Truth maintenance}
+\label{sec:truth}
+
+\begin{definition}[Inputs]
+The inputs of a fact \(f\) at time \(t\) are the facts \(g\) for which an unclosed \(\mathsf{DEPENDS\_ON}\) edge from \(f\) to \(g\) is in effect at \(t\). An edge that has not started, has ended, or has been closed is not an input. A retracted, expired or not-yet-valid fact behind an edge that is in effect is still an input: its support was lost, and the dependency was not withdrawn.
+\end{definition}
+
+\begin{definition}[Unsound input]
+An input \(g\) is unsound at \(t\) when \(\iota(g) \ne \varnothing\), or \(t \notin [a(g), b(g))\), or \(\alpha(g) \ne \mathsf{recorded}\).
+\end{definition}
+
+\begin{definition}[Partition of the inputs]
+\label{def:partition}
+Let \(I(f)\) be the input set of \(f\). Split it into open, closed and unknown:
+\begin{align*}
+O(f)
+&=
+\{\, g \in I(f)
+  \mid
+  \sigma(g) = \mathsf{open}
+  \;\text{and}\;
+  g \text{ is not unsound} \,\},\\[4pt]
+U(f)
+&=
+\{\, g \in I(f)
+  \mid
+  g \text{ is unsound, or } \sigma(g) = \bot \,\},\\[4pt]
+C(f)
+&=
+I(f) \setminus \bigl(O(f) \cup U(f)\bigr).
+\end{align*}
+A trusted closed input is a stateful fact, done or cancelled, that is current and recorded. A fact with no state, such as an attribute or a decision, falls in \(U(f)\). The three sets are disjoint, and their union is \(I(f)\).
+\end{definition}
+
+\begin{definition}[The two rules]
+\label{def:rules}
+Write \(o = |O(f)|\), \(u = |U(f)|\) and \(m = |I(f)|\). The value of a rule is \(\mathsf{true}\), \(\mathsf{false}\) or \(\mathsf{unknown}\).
+\begin{align}
+\label{eq:any}
+\mathrm{anyOpen}(o,u,m)
+&=
+\begin{cases}
+\mathsf{true}, & o > 0,\\
+\mathsf{unknown}, & o = 0 \;\text{and}\; (u > 0 \;\text{or}\; m = 0),\\
+\mathsf{false}, & \text{otherwise,}
+\end{cases}\\[6pt]
+\label{eq:all}
+\mathrm{allClosed}(o,u,m)
+&=
+\begin{cases}
+\mathsf{false}, & o > 0,\\
+\mathsf{unknown}, & o = 0 \;\text{and}\; (u > 0 \;\text{or}\; m = 0),\\
+\mathsf{true}, & \text{otherwise.}
+\end{cases}
+\end{align}
+One trusted open input settles both rules, whatever else is in \(I(f)\). With no trusted open input, any unknown input or an empty input set makes both rules unknown. Only a nonempty set of trusted closed inputs yields \(\mathsf{false}\) for \(\mathsf{any\_open}\) and \(\mathsf{true}\) for \(\mathsf{all\_closed}\).
+\end{definition}
+
+\begin{definition}[Recomputing a conclusion]
+If \(f\) has a rule and is not invalid, its result is~\eqref{eq:any} or~\eqref{eq:all} according to \(\rho(f)\). The stored truth label becomes
+\[
+\alpha'(f)
+=
+\begin{cases}
+\mathsf{contradicted}, & \alpha(f) = \mathsf{contradicted},\\
+\mathsf{needs\_verification}, & \alpha(f) \ne \mathsf{contradicted} \;\text{and the result is unknown},\\
+\mathsf{recorded}, & \text{otherwise.}
+\end{cases}
+\]
+When the result or the set of open and unknown inputs changes, a new revision is appended whose text is the rule value. The author of that revision is the rule, not the assistant who committed the task. A derived \(\mathsf{true}\) does not count as a person's verification.
+\end{definition}
+
+\begin{definition}[How change spreads]
+\label{def:spread}
+Let \(D\) be the facts whose delta in this event touches the revision, the state, the invalidity mark, the truth label, the waiting flag or a validity endpoint. A change is \emph{hard} when the operation is not \(\mathsf{verify}\) and the delta touches the revision, the state, the invalidity mark, the truth label or the waiting flag. A verification, and a change of dates alone, is \emph{soft}.
+
+From each fact in \(D\), follow unclosed \(\mathsf{DEPENDS\_ON}\) edges that are in effect, from the prerequisite back to the dependent.
+\begin{itemize}
+\item A dependent with a rule is recomputed.
+\item A dependent without a rule, whose truth label is \(\mathsf{recorded}\), is set to \(\mathsf{needs\_verification}\) when the change that reached it is hard and this same event did not revise or verify that dependent.
+\item A soft change recomputes rules and does not flag a conclusion a person wrote.
+\item A dependent that does not change is not traversed further.
+\end{itemize}
+The new label and the new revision, when the rule's result changes, are themselves changes and are followed in the same event.
+\end{definition}
+
+\begin{definition}[Contradictions]
+Opening a \(\mathsf{CONTRADICTS}\) edge sets both facts to \(\mathsf{contradicted}\). Those facts then affect their dependents through \(\mathsf{DEPENDS\_ON}\). Closing the last unclosed contradiction on a fact sets that fact to \(\mathsf{needs\_verification}\). Retracting or expiring a fact closes the contradictions it belongs to.
+\end{definition}
+
+\begin{definition}[Cycles and size]
+An unclosed \(\mathsf{DEPENDS\_ON}\) edge may be added from \(f\) to \(g\) only when \(g\) does not reach \(f\) by unclosed \(\mathsf{DEPENDS\_ON}\) edges. Edges that are not yet in effect count for this test. A cycle is refused.
+
+For a task submitted by an assistant, let \(A\) be the set of facts that the dependency walk would visit, and let \(d\) be the length of the longest such chain. The task is refused, and nothing is written, when \(|A| > 2000\) or \(d \ge 50\). An event caused only by the clock passing a validity bound is not refused: the clock cannot be asked to retry.
+\end{definition}
+
+\section{Properties of the organization}
+\label{sec:props}
+
+These are the statements the running system is built to satisfy. The server checks the replay equality on a schedule and in the test suite. That check is a test, not a proof. The database itself refuses updates and deletes of revisions, events and deltas.
+
+\begin{proposition}[Replay]
+\label{prop:replay}
+Let \(M_0\) be the empty map and let each event be applied in order. Then
+\[
+M_n
+=
+\fold(\apply,\, M_0,\, E_1,\, \ldots,\, E_n).
+\]
+The fold reproduces the tracked fields of each fact. It is a reconstruction of recorded state, not a claim about the world outside the log.
+\end{proposition}
+
+\begin{proposition}[Append-only history]
+\label{prop:append}
+For \(n' > n\), every revision, event and delta present at \(n\) is present unchanged at \(n'\). A new revision of a fact is a successor of the previous head. It is not an edit of that head.
+\end{proposition}
+
+\begin{proposition}[Locality]
+\label{prop:local}
+Under~\eqref{eq:local}, \(f \notin U_{n+1}\) implies \(M_{n+1}(f) = M_n(f)\). The set \(U_{n+1}\) is the facts named by the task together with those reached by Definition~\ref{def:spread}.
+\end{proposition}
+
+\begin{proposition}[No lost update]
+\label{prop:version}
+If an operation names version \(v\) for a fact \(f\) that this event has not already updated, the event is committed only when \(\nu_n(f) = v\). Otherwise the task has no effect on \(\mathcal{K}_n\).
+\end{proposition}
+
+\begin{proposition}[Idempotent retry]
+\label{prop:idem}
+If a key \(\kappa\) was bound to digest \(h\) at event \(j \le n\), a later request with \((\kappa, h)\) returns event \(j\) and leaves \(\mathcal{K}_n\) unchanged. A request with the same \(\kappa\) and a different digest is refused.
+\end{proposition}
+
+\begin{proposition}[Rules]
+\label{prop:rules}
+On every input set, \(\mathrm{anyOpen}\) and \(\mathrm{allClosed}\) are the functions~\eqref{eq:any} and~\eqref{eq:all}. In particular, \(m = 0\) gives \(\mathsf{unknown}\) for both, and \(o > 0\) gives \(\mathsf{true}\) and \(\mathsf{false}\) respectively, even when \(u > 0\).
+\end{proposition}
+
+\begin{proposition}[Only dependencies spread]
+\label{prop:dep}
+If there is no unclosed \(\mathsf{DEPENDS\_ON}\) path from \(g\) back to \(f\), and the task does not name \(g\), then a change to \(f\) leaves \(M(g)\) unchanged. \(\mathsf{BLOCKS}\), \(\mathsf{RELATED\_TO}\) and the other names do not spread a change.
+\end{proposition}
+
+\begin{proposition}[Late news preserves the newer fact]
+\label{prop:late}
+If a submitted occurrence time is strictly earlier than the current fact's occurrence time, the current revision, state and truth label of that fact are unchanged by that operation.
+\end{proposition}
+
+\begin{proposition}[Complete filter]
+\label{prop:filter}
+Fix a predicate \(P\) built from equality and comparison on the stored fields of a fact: entity, key, type, state, who must act, owner, topic, truth label, due date, verification time, validity and source. After event \(n\), at time \(t\),
+\[
+\mathrm{find}(P, t)
+=
+\{\, f \in C_n(t) \mid P(f) \,\}.
+\]
+The reported total is the cardinality of this set. A page carries the event number it was read at. Pages from two different event numbers are not parts of one answer.
+\end{proposition}
+
+\begin{proposition}[Usefulness is not truth]
+\label{prop:score}
+No field of \(V_n\), and no score computed from \(V_n\), is an input to \(M_{n+1}\). Changing the index does not change a fact, a link or the log.
+\end{proposition}
+
+\section{The reads the server answers}
+\label{sec:reads}
+
+\begin{definition}[State of an entity]
+The state of an entity \(e\) at time \(t\) after event \(n\) is
+\[
+\mathrm{State}_n(e,t)
+=
+\{\, (k,\, r_n(e/k),\, M_n(e/k))
+  \mid
+  e/k \in C_n(t) \,\}.
+\]
+This is every current fact of \(e\), not a selection of them.
+\end{definition}
+
+\begin{definition}[Search score]
+Search assigns a rank in four arms: meaning \(v\), words \(w\), exact codes \(c\), and message identifiers \(m\). Each of the first three arms ranks inside its own pool. A message match has rank \(1\). Write \(I_{x} = 1\) when the owner appears in arm \(x\) and \(I_{x} = 0\) otherwise, and write \(r_{x}\) for its rank in that arm. The score of an owner \(o\) is
+\begin{equation}
+\label{eq:rrf}
+S_{\mathrm{rrf}}(o)
+=
+\frac{I_{v}}{60 + r_{v}}
++
+\frac{I_{w}}{60 + r_{w}}
++
+\frac{2\, I_{c}}{60 + r_{c}}
++
+\frac{4\, I_{m}}{61}.
+\end{equation}
+An arm that did not match contributes nothing. The meaning arm uses exact cosine distance on normalized vectors. For an owner, the distance is the minimum over its passages. \(S_{\mathrm{rrf}}\) orders a short list of starting points. It is not a probability, and it is not a truth label.
+\end{definition}
+
+A walk around one node follows the link view in both directions, up to a stated depth between \(1\) and \(5\), and stops at a stated number of nodes. The answer names the nodes and texts it left out. History of one fact is the revision chain of that fact, newest first. The state at an earlier event is the fold of Proposition~\ref{prop:replay} stopped at that event, then restricted by validity at the requested time.
+
+\section{A budgeted read, proposed}
+\label{sec:budget}
+
+This section is not implemented. It states a further problem on top of an already organized memory: which current facts to return inside a token budget. The score below replaces \(S_{\mathrm{rrf}}\) for that problem. It is still a ranking, and Proposition~\ref{prop:score} continues to apply to it.
+
+Fix a clock time and an event, and write \(F\) for the current facts. A read gives entities, a question \(q\), an intent \(I\) and a budget \(B \in \RR\). Rules that do not look at a score choose a scope, then
+\[
+M \subseteq C \subseteq F,
+\]
+where \(C\) is the set of candidates and \(M\) is the set that must be shown. Let \(Q \subseteq C\) be the facts the task really needs. The reply \(R\) should solve
+\begin{equation}
+\label{eq:opt}
+\begin{aligned}
+\text{minimise}
+&\quad
+|Q \setminus R|\\
+\text{subject to}
+&\quad
+M \subseteq R \subseteq C,\\
+&\quad
+\tok(R \setminus M)
+\le
+\max\bigl(0,\, B - \tok(M)\bigr).
+\end{aligned}
+\end{equation}
+Each fact has a positive size \(\tok(f) > 0\), the size of the fact as it will be rendered. The two constraints can be checked for any weights. The objective cannot, because \(Q\) is unknown when the read happens. The server therefore fills the room left by \(M\) in order of a score \(S\).
+
+\begin{definition}[Score]
+For a configuration with constants \(a \ge 0\), \(0 \le b \le 1\), \(P_{\max} \ge 0\), \(L_{\max} \ge 0\) and \(c_0 < c_1\), and for a fact \(f \in C \setminus M\),
+\begin{equation}
+\label{eq:score}
+S(f)
+=
+D(f) + a\, N(f) + P\bigl(\mathrm{kind}(f), I\bigr) + L\bigl(\mathrm{kind}(f), I\bigr).
+\end{equation}
+The kind of a fact is its type together with its topic. The four terms have ranges
+\[
+D(f),\, N(f) \in [0,1],
+\qquad
+P \in [-P_{\max}, P_{\max}],
+\qquad
+L \in (-L_{\max}, L_{\max}),
+\]
+and \(L = 0\) when there is nothing to learn, including when \(L_{\max} = 0\).
+\end{definition}
+
+\begin{definition}[Own relevance]
+Let \(\cos(f)\) be the cosine of the question with the best passage of \(f\), and let \(X(f) \in [0,1]\) be the weighted share of the distinctive words of the question that the fact contains, or \(1\) when the fact matches an exact code or message identifier. With
+\[
+\clip(x) = \min\bigl(1,\, \max(0,\, x)\bigr),
+\]
+the meaning part and the relevance are
+\begin{align*}
+V(f)
+&=
+\clip\biggl(\frac{\cos(f) - c_0}{c_1 - c_0}\biggr),\\
+D(f)
+&=
+b\, V(f) + (1-b)\, X(f),
+\end{align*}
+rounded to the nearest multiple of \(1/10000\). The pair \((c_0, c_1)\) belongs to one embedding configuration. If the meaning part is missing, \(D(f) = X(f)\). If the question has no distinctive word, \(D(f) = V(f)\). If both are missing, \(D(f) = 0\). The rank score~\eqref{eq:rrf} is not a term of \(D\).
+\end{definition}
+
+\begin{definition}[Support]
+For a fact \(g\) linked to \(f\), with a weight \(w(\mathrm{rel}, \mathrm{direction}, I) \in [0,1]\) and with \(g \ne f\),
+\[
+x(f,g) = w(\mathrm{rel}, \mathrm{direction}, I) \cdot D(g).
+\]
+Group the links of \(f\) by the source key of \(g\): the first source of its current revision, or \(g\) itself when it has none. Keep the largest \(x\) in each group, then the three largest of those, and set
+\begin{equation}
+\label{eq:N}
+N(f)
+=
+1 - (1-x_1)(1-x_2)(1-x_3),
+\end{equation}
+with a missing \(x_i\) read as \(0\). The value \(N(f)\) is computed from \(D(g)\), never from \(S(g)\). Facts that are contradicted or awaiting verification contribute no support. Links through \(\mathsf{BELONGS\_TO}\), \(\mathsf{SUPPORTED\_BY}\) and \(\mathsf{CONTRADICTS}\) contribute none. Sharing an entity, or sharing one source, would give almost every fact the same support.
+\end{definition}
+
+\begin{definition}[Learned adjustment]
+For a kind and an intent, let \(n\) be how often a fact of that kind was shown and \(u\) how often it was needed, with \(0 \le u \le n\). Let \(n_I\) and \(u_I\) be the same totals over every kind for that intent, including this kind, so \(u \le n \le n_I\) and \(u \le u_I \le n_I\). For constants \(s_0 > 0\), \(s > 0\) and \(0 < r_0 < 1\),
+\begin{align}
+\label{eq:L}
+\mathrm{mean}
+&=
+\frac{u_I + s_0 r_0}{n_I + s_0},
+&
+\mathrm{rate}
+&=
+\frac{u + s\cdot\mathrm{mean}}{n + s},
+&
+L
+&=
+L_{\max}\cdot
+\frac{\mathrm{rate} - \mathrm{mean}}{\mathrm{rate} + \mathrm{mean}}.
+\end{align}
+Facts in \(M\) are not counted. A fact fetched after it was left out is recorded apart from \(u\), because that fetch would mark the kind needed by construction. The value \(L\) is computed offline and published as a numbered configuration. One pointer selects the configuration a read uses.
+\end{definition}
+
+\begin{example}
+Take \(s = s_0 = 20\), \(r_0 = 0.2\) and \(L_{\max} = 0.05\). A kind shown \(40\) times and needed \(20\) times, with no other kind seen, has its own counts inside the totals, and \(L = 0.0038\). Leaving those counts out of the totals gives \(0.0167\).
+\end{example}
+
+\begin{definition}[Selection]
+Sort \(M\) by fact identity. Let \(\mathrm{room} = \max\bigl(0,\, B - \tok(M)\bigr)\). Walk \(C \setminus M\) in order of decreasing \(S\), breaking ties by increasing identity, and take a fact when its size is at most the room that remains, then subtract that size. The reply is \(M\), followed by the facts taken, together with counts of what was left out. If \(\tok(M) > B\), the reply contains every fact of \(M\), nothing optional, and is marked over budget.
+\end{definition}
+
+The intended guarantees of this selection, for any scores, weights and budget, are the following. They are statements about the proposed read. A few of them have been written in Lean; that is recorded in \texttt{formal/}, not proved again here.
+
+\begin{proposition}[Proposed constraints]
+\label{prop:select}
+Write \(T\) for the optional facts the walk takes, and \(Z\) for the candidates it leaves out.
+\begin{enumerate}
+\item \(0 \le N(f) \le 1\), and \(N(f)\) does not depend on the order of the links. Adding a link, or raising some \(x\), does not lower \(N\), when each link has one source key, there is no hub cutoff, and the relevances \(D\) stay fixed.
+\item \(-(P_{\max}+L_{\max}) \le S(f) \le 1 + a + P_{\max} + L_{\max}\).
+\item \(D(f) - D(g) \ge a + 2(P_{\max}+L_{\max})\) implies \(S(f) > S(g)\). The bound is tight. If \(L_{\max} = 0\), the inequality on \(D\) is strict. Learning alone cannot reverse a gap larger than \(2L_{\max}\) in the rest of the score.
+\item Every denominator in~\eqref{eq:L} is positive, \(|L| < L_{\max}\), \(n = 0\) gives \(L = 0\), and \(L\) has the sign of \(u/n - \mathrm{mean}\). Raising \(u\), with \(n\) and the totals fixed, raises \(L\).
+\item \(M\) is contained in the reply for every score and every budget. \(\tok(T) \le \max\bigl(0,\, B - \tok(M)\bigr)\), so if \(M\) itself fits, the reply fits in \(B\).
+\item If \(\tok(C) \le B\), the reply is \(C\). The sets of returned facts and of left-out facts are disjoint and their union is \(C\). The same candidates in any order produce the same reply.
+\end{enumerate}
+\end{proposition}
+
+Two things are deliberately absent from Proposition~\ref{prop:select}. A larger budget need not keep every fact a smaller budget returned: sizes \(10\) and \(5\) with scores \(0.9\) and \(0.8\) return only the second fact at budget \(5\), and only the first at budget \(10\). The walk is not claimed to minimise~\eqref{eq:opt}. Whether \(D\), \(N\), \(P\) or \(L\) puts the needed facts first is a measurement, not a theorem.
+
+\end{document}
