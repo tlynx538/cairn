@@ -2,7 +2,8 @@
 
 **Status: proposed. Nothing here is built, and no weight has been measured.** This page states what Cairn's reads must do as a
 mathematical problem, precisely enough to test each claim, prove it later, and build it in batches (section 8). [MATH.md](../MATH.md) models how
-knowledge is stored and changed; this page models which part of it to return. "Checked" means the formula held in 40,000 random cases with exact fractions; that is a test, not a proof.
+knowledge is stored and changed; this page models which part of it to return. The claims C1 to C13 are stated in Lean in [`formal/`](../formal/README.md).
+That directory is source only: Cairn does not download Lean or Mathlib. "Checked" means the formula held in 40,000 random cases with exact fractions; that is a test, not a proof.
 
 ## 1. The problem
 
