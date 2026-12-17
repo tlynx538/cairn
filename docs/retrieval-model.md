@@ -20,7 +20,7 @@ subject to  M ⊆ R ⊆ C                                      nothing that stop
 ```
 
 The two constraints are exact: they can be tested, and proven. The objective is not, because **Q is unknown when the read happens**. The model therefore
-replaces it with a score S(f), an estimate of how likely f is to be needed, and fills the budget in the order of S. That splits every claim into two kinds:
+replaces it with a score S(f), a ranking signal and not a probability, and fills the budget in the order of S. That splits every claim into two kinds:
 
 | Kind | Question | Settled by |
 |---|---|---|
