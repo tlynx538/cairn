@@ -149,7 +149,7 @@ Edit that file, or start from an example for [research](examples/vocabularies/re
 
 - [Guide for assistants](docs/agent-guide.md): which tool to use, and how to write good facts
 - [Design](docs/design.md): data model, guarantees and limits
-- [Reading within a token budget](docs/retrieval-model.md): proposed model and work plan, not built
+- [Cairn as a mathematical model: reading within a token budget](docs/retrieval-model.md): proposed, not built
 - [The math](MATH.md): the full formal model, equations, algorithms and costs
 - [Operations](docs/operations.md): keys, sharing with a team, backups, changing the model
 

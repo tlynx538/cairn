@@ -1,12 +1,31 @@
-# Reading within a token budget: the model
+# Cairn as a mathematical model: reading within a token budget
 
-**Status: proposed. Nothing here is built, and no weight has been measured.** This page defines the problem precisely enough to build it in
-batches (section 8). "Checked" means the formula held in 40,000 random cases with exact fractions; that is a test, not a proof.
+**Status: proposed. Nothing here is built, and no weight has been measured.** This page states what Cairn's reads must do as a
+mathematical problem, precisely enough to test each claim, prove it later, and build it in batches (section 8). [MATH.md](../MATH.md) models how
+knowledge is stored and changed; this page models which part of it to return. "Checked" means the formula held in 40,000 random cases with exact fractions; that is a test, not a proof.
 
 ## 1. The problem
 
 Given an entity, a question and a token budget, return the facts that are needed. Today `get_state` returns everything about one entity, and
 `search` ranks by rank fusion. Neither has a budget, and neither uses links to decide what is relevant.
+
+**As a mathematical problem.** At one moment Cairn is a graph of facts F with typed links. Each fact f has a type, a state, a truth label and a size
+`tokens(f) > 0`. A read gives entities, a question q, an intent and a budget B. Rules pick the candidates C ⊆ F and the facts that must be shown, M ⊆ C.
+Let Q ⊆ C be the facts the task really needs. Choose the reply R:
+
+```
+minimise    |Q \ R|                                        needed facts that are missing
+subject to  M ⊆ R ⊆ C                                      nothing that stops work is hidden
+            tokens(R \ M) <= max(0, B - tokens(M))         the rest fits in what is left of the budget
+```
+
+The two constraints are exact: they can be tested, and proven. The objective is not, because **Q is unknown when the read happens**. The model therefore
+replaces it with a score S(f), an estimate of how likely f is to be needed, and fills the budget in the order of S. That splits every claim into two kinds:
+
+| Kind | Question | Settled by |
+|---|---|---|
+| Guarantee | does the reply always satisfy the constraints, for any weights? | proof and property tests (sections 3 to 5) |
+| Assumption | does S put the needed facts first? | measurement (section 7) |
 
 Two promises come before ranking quality:
 
