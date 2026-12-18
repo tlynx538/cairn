@@ -1,29 +1,90 @@
-# Formal statements
+# Formal proofs
 
-Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model.md). This directory is part of the Cairn repository. It holds the sources only, about 40 KB. Lean, Mathlib and the build cache are not in the repository, and Cairn's usual setup does not download them.
+Lean 4 proofs of the claims in [the memory model](../docs/memory-model.tex) and [the retrieval model](../docs/retrieval-model.md): 405 theorems in 16 files. This directory holds the sources only, about 250 KB. Lean, Mathlib and the build cache are not in the repository, and Cairn's usual setup does not download them.
 
-| File | Claims | Proven so far |
-|---|---|---|
-| `CairnFormal/Support.lean` | C1 to C3 | C1 to C3. C2 goes through `top_bounds` and `top_achieved`: the three largest per-key values are the best choice of at most three |
-| `CairnFormal/Score.lean` | C4 to C6, and that the C5 bound is tight | C4, C5, C5 tight, C6, for any weights in the ranges `Caps` states |
-| `CairnFormal/ScoreLink.lean` | the computed terms meet what C4 to C6 assume | D from `relevance` and `meaning`, N from `support` (C1) and L from `learned` are in range (`termsOf_ok`), so C4 to C6 hold for them; `c5_computed` states C5 that way. P has no definition yet and its range is assumed |
-| `CairnFormal/Learn.lean` | C7, C8 | C7 (bound, zero, sign), C8, and C8 as it happens in use (`c8_total`, which needs `Counts.Ok`) |
-| `CairnFormal/Select.lean` | C9 to C13 | C9 to C13. C13 assumes candidate ids are distinct |
-| `CairnFormal/Rules.lean` | the two truth rules in the memory model | both rules, the input partition, and that recomputing keeps verification |
-| `CairnFormal/Maintain.lean` | one commit: replay, locality, spread along `DEPENDS_ON` | the log rebuilds the memory; facts outside the dependency cone are unchanged |
-| `CairnFormal/Bounds.lean` | cycles, the size bound, late news | a new dependency stays acyclic; an assistant task past 2000 facts or 50 edges writes nothing; the clock is exempt; late news leaves the current fact |
-| `CairnFormal/Contradict.lean` | contradictions | opening sets both facts to `contradicted`, stored once, no dates; closing the last one leaves a handwritten fact `needs_verification`; `revise` and the spread keep `contradicted` |
-| `CairnFormal/History.lean` | append-only history, the version check | earlier revisions, events and deltas stay unchanged; a new text is a successor of the head, which has at most one; a stale version refuses the whole task |
-| `CairnFormal/Commit.lean` | one commit, as the server runs it | version check, operations, size gate, spread, one event, in that order; a stale version or an oversized cone leaves the log untouched; the spread sees the operations' writes; replay over the whole log; append-only, revision chains, locality and no lost update for the combined commit |
-| `CairnFormal/Serve.lean` | idempotent retry, usefulness is not truth | a bound key returns its event and changes nothing, after any later requests; another digest is refused; a refused task binds no key; the index is not an input to the next world |
-| `CairnFormal/Link.lean` | `link` and `unlink` inside the commit | a computed cycle test equal to reachability; a link that closes a cycle refuses the task; every graph a commit leaves is acyclic; closed edge rows never change; the size gate and the spread use the edges after the operations; replay, append-only, revision chains, no lost update and locality hold with links |
-| `CairnFormal/Settle.lean` | the rest of one commit | a revise of a rule asks for a recompute, and a set asks only when it writes the rule; the clock expires, starts and rebases without a size refusal; a history of tasks and clock events keeps replay, acyclicity and earlier events; retract and expiry close every unclosed contradiction row of a fact; a rule gains a revision only when its result changes, and the chains stay; with no link, unlink or rule edit, `commitFull` agrees with `commitAll`; retry binds a key only on `commitFull` |
-| `CairnFormal/Filter.lean` | complete filter | the answer is exactly the matching current facts (with `valid_at`, current or expired facts whose interval holds that day); the total is their number, without duplicates; reading every page of an unchanged memory returns the whole answer once, in order; a page read at another event number has no next cursor and cannot finish the answer |
-| `CairnFormal/Disputes.lean` | contradiction rows inside the commit | `contradict`, `resolve`, retract and expiry change the rows in the same event; an opened contradiction leaves both facts `contradicted` when the event is appended; resolving the last one leaves a current handwritten fact `needs_verification`; a fact the task leaves retracted or expired has no open row; a closed row never changes; replay, append-only, revision chains, acyclicity and no lost update hold for this commit; the clock's expiry closes rows in its own event; over any history of tasks and clock events, replay, append-only, revision chains, acyclicity and unchanged closed rows all hold |
+The proofs are about models of Cairn written by reading `server/cairn/graph.py` and `retrieval.py`. They show that the models have these properties. They do not show that the Python and SQL match the models: that needs conformance tests, which don't exist yet (see [Limits](#limits)).
 
-C1 to C8 describe the proposed score S = D + a·N + P + L in `docs/retrieval-model.md`. The server does not compute it: `search` in `server/cairn/retrieval.py` ranks by reciprocal rank fusion (`TUNE`, k = 60). These proofs say what the design guarantees if it is built, not how retrieval behaves today. The weights in `suggested` are an open decision; nothing here depends on them.
+## The claims
 
-**How it works.** Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
+### Memory model
+
+The ten propositions in `docs/memory-model.tex`, section "Properties of the organization". They describe how Cairn stores and changes facts today.
+
+| Proposition | What it says | Main theorems | File |
+|---|---|---|---|
+| Replay | The event log rebuilds the memory, over any history of tasks and clock events, contradiction rows included | `ledgerRun_replay` | Disputes |
+| Append-only history | Earlier events, revisions and deltas never change; the revisions of a fact form one chain | `history_chains`, `ledgerRun_chains` | History, Disputes |
+| Locality | A commit leaves every fact outside its live dependency cone unchanged | `commitAll_local`, `commitFull_local` | Commit, Link |
+| No lost update | A stale version refuses the whole task and changes nothing, the log included. `record` compares the revision id, the other operations the event id; a fact the same task already changed skips the check | `commitAll_no_lost_update`, `stale_refused` | History, Commit, Link, Disputes |
+| Idempotent retry | The same key and digest return the original event and change nothing; the same key with another digest is refused | `full_idempotent_retry`, `full_retry_different` | Serve, Settle |
+| Rules | "Any input open" and "all inputs closed" give the stated answers; the inputs split into open, closed and unsound; recomputing keeps a verification | `rules_open`, `rules_all_closed`, `recompute_keeps_verified` | Rules |
+| Only dependencies spread | Change spreads from prerequisite to dependent, along live `DEPENDS_ON` edges only | `reactions_downstream` | Maintain |
+| Late news preserves the newer fact | An older submitted time leaves the current fact and stores the older text as a fact marked late | `late_keeps_current`, `archive_is_late` | Bounds |
+| Complete filter | `find_facts` returns exactly the matching facts with the right total; reading every page returns the whole answer once; a changed event number restarts the read; a cursor from another query is refused | `complete_is_all`, `pages_complete`, `changed_restarts`, `other_query_refused` | Filter |
+| Usefulness is not truth | The search index is not an input to a commit, so ranking and learning cannot change what is stored as true | `index_not_input`, `reindex_keeps_world` | Serve |
+
+Definitions in the model that are also proved:
+- **Cycles.** Every graph a commit leaves is acyclic. The cycle test is computed, and proved equal to reachability (`reachB_iff`, `commitFull_acyclic`).
+- **Size.** A chain of 50 edges is refused and one of 49 is allowed; the clock is exempt (`chain_fifty_blocked`, `chain_forty_nine_allowed`).
+- **Contradictions.** Opening one sets both facts to `contradicted`, even after the recompute and the spread (`contradict_both`). Resolving the last one leaves a current handwritten fact at `needs_verification` (`ledger_resolve_last`). Retract and expiry close every open row of the fact in the same event (`ledger_retract_closes`). A closed row never changes (`commitLedger_keeps_closed_rows`).
+
+### Retrieval model
+
+C1 to C13 from `docs/retrieval-model.md`. They describe the **proposed** score `S = D + a·N + P + L` and budgeted selection. The server does not compute them yet: `search` ranks by reciprocal rank fusion (`TUNE`, k = 60). These proofs say what the design guarantees if it is built.
+
+Symbols: `D` own relevance, `N` support from linked facts, `P` prior, `L` learned weight, `a`, `Pmax`, `Lmax` their caps, `B` the token budget, `M` the facts that must be shown.
+
+| Claim | What it says | Theorem | File |
+|---|---|---|---|
+| C1 | N is between 0 and 1 | `c1` | Support |
+| C2 | Adding a link, or raising one, never lowers N. Each link has one source key (the first source of the linked fact) | `c2` | Support |
+| C3 | N does not depend on the order of the links | `c3` | Support |
+| C4 | `-(Pmax + Lmax) ≤ S ≤ 1 + a + Pmax + Lmax` | `c4` | Score |
+| C5 | If D differs by more than `a + 2(Pmax + Lmax)`, the more relevant fact scores higher. The bound is tight (`c5_tight`, when it is at most 1) | `c5`, `c5_tight` | Score |
+| C6 | Learning cannot reverse a score difference larger than `2·Lmax` | `c6` | Score |
+| C7 | `abs(L) < Lmax`; L is 0 for a kind never shown; L is positive exactly when the kind is needed more often than average | `c7_bound`, `c7_zero`, `c7_sign` | Learn |
+| C8 | L rises when a kind is needed more often, with the showings fixed, and also when that need counts in the average too | `c8`, `c8_total` | Learn |
+| C9 | Every must-show fact is returned, for any scores and any budget | `c9` | Select |
+| C10 | The optional facts fit in what M leaves of the budget; if M fits, the whole reply fits | `c10` | Select |
+| C11 | If everything fits, nothing is left out | `c11` | Select |
+| C12 | Returned and left-out facts together are exactly the candidates | `c12` | Select |
+| C13 | The order of the candidates changes nothing (ids must be distinct) | `c13` | Select |
+
+`ScoreLink.lean` builds D, N and L from their definitions and proves each is in range (`termsOf_ok`), so C4 to C6 hold for the computed terms, not only for numbers assumed to be in range. P has no definition yet and its range is assumed. The weights in `suggested` are an open decision; nothing depends on them.
+
+What the proofs assume, and what is left out on purpose:
+- C9 takes "must show" as given. Whether the server marks the right facts (open holds and blockers, contradictions in scope) is not modelled.
+- In Lean `x / 0 = 0`. D's calibration needs `c0 < c1`, which the configuration check must enforce; the range proof holds either way.
+- A larger budget can return fewer of the facts a smaller one returned. This is not claimed, and is false.
+
+## Limits
+
+- **Models, not the server.** A bug in the Python or SQL would not show. Conformance tests generated from the executable Lean definitions are the bridge.
+- **Not modelled:** `evidence` and `episode` operations, late news inside the same event, and the open and unknown input lists in a rule's revision text.
+- **Simplified:** the spread runs on abstract fuel rather than a depth of 50; `Disputes.lean` runs retract before `contradict` and `resolve`, while the server runs operations in task order; the model does not refuse contradicting a fact that is waiting to start.
+- **Open difference:** for `valid_at` reads the server counts facts that held at that time but have expired since, and the memory model leaves them out.
+- **Not compared with the server:** C9 to C13 against the server's budgeted selection, once it exists.
+
+## Files
+
+| File | Covers |
+|---|---|
+| `Rules.lean` | the two truth rules, the input partition, recomputing |
+| `Maintain.lean` | one commit: replay, locality, spread along `DEPENDS_ON` |
+| `Bounds.lean` | the cycle gate, the size gate (2000 facts, 50 edges), late news |
+| `Contradict.lean` | opening and closing contradictions |
+| `History.lean` | append-only history, revision chains, the version check |
+| `Commit.lean` | one commit as the server runs it: version check, operations, size gate, spread, one event |
+| `Serve.lean` | idempotent retry; the index is not an input |
+| `Link.lean` | `link` and `unlink` inside the commit, the computed cycle test |
+| `Settle.lean` | rule-edit recomputes, the clock event, mixed histories, retry on the full commit |
+| `Filter.lean` | the complete filter and paging |
+| `Disputes.lean` | contradiction rows inside the commit, over any history |
+| `Support.lean`, `Score.lean`, `ScoreLink.lean`, `Learn.lean`, `Select.lean` | C1 to C13 |
+
+## How the proofs work
+
+Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
 
 **Rules**
 - No `sorry`, `admit` or new axioms. Only `propext`, `Classical.choice` and `Quot.sound` are allowed.
@@ -31,7 +92,7 @@ C1 to C8 describe the proposed score S = D + a·N + P + L in `docs/retrieval-mod
 - If a claim needs a new assumption, change the model document too.
 - In Lean `x / 0 = 0`. Prove divisors positive separately.
 
-**Next:** check C9 to C13 against the server's budgeted selection. Still outside the commit: evidence and episode operations, late news inside the same event, the open and unknown input lists in a rule's revision text, and the spread's fuel, which is still an abstract bound rather than 50. `Disputes.lean` runs retract before `contradict` and `resolve`; the server runs them in task order.
+## Checking the proofs
 
 Checking the proofs is optional. The first check downloads Lean and the Mathlib modules this package imports, which takes several gigabytes, and later checks reuse that cache. Nothing else in Cairn runs this.
 
