@@ -9,9 +9,10 @@ the task, and the rest of the commit then works on the edges the operations left
   a self-edge, or when the new prerequisite already reaches the new dependent through unclosed
   edges, waiting ones included. An edge that is already open is kept as it is.
 * `unlink` closes the open edge, and the row remains. No such edge refuses the task.
-* Both put the dependent in the recompute set. After the operations, a rule there is recomputed,
-  and a handwritten fact there that is `recorded`, was not revised or verified in this task, and has
-  an unsound input, is flagged.
+* Both put the dependent in the recompute set. A `set` or `revise` that leaves a rule, or edits a
+  fact that already has one, does too. After the operations, a rule there is recomputed, and a
+  handwritten fact there that is `recorded` and was not revised or verified in this task is flagged
+  when an input is unsound or, for the clock, when the fact was rebased.
 * The size gate measures the live cone on the edges after the operations, and the spread follows
   those same edges.
 
@@ -332,23 +333,31 @@ def actAll (n : Nat) (M0 : Memory) : Pending → List Action → Option Pending
     | none => none
     | some p' => actAll n M0 p' as
 
-/-- `conclude` for a rule; the flag for a handwritten fact with an unsound input. -/
-def recomputeOne (deps : List Dep) (restated : List Nat) (M : Memory) (s : Nat) : List Write :=
+/-- `conclude` for a rule. A handwritten fact is flagged when it was recorded, this task did not
+revise or verify it, and either a dependency of it was rebased by the clock or an input is
+unsound. `rebased` is empty for an ordinary task. -/
+def recomputeOne (deps : List Dep) (restated rebased : List Nat) (M : Memory) (s : Nat) :
+    List Write :=
   if (M s).hasRule then
     match react true (M s) (marked restated s) (ruleAnswer (M s) (inputList deps M s)) with
     | none => []
     | some (r', h) => [⟨s, r', h⟩]
   else if (M s).mark == Mark.clear && (M s).truth == Truth.recorded && !marked restated s &&
-      (inputList deps M s).any Input.unsound then
+      (marked rebased s || (inputList deps M s).any Input.unsound) then
     [⟨s, { M s with truth := Truth.needsVerification }, true⟩]
   else []
 
 /-- Each recompute sees the writes of the ones before it. -/
-def recomputeAll (deps : List Dep) (restated : List Nat) : Memory → List Nat → List Write
+def recomputeAll (deps : List Dep) (restated rebased : List Nat) : Memory → List Nat → List Write
   | _, [] => []
   | M, s :: ss =>
-    recomputeOne deps restated M s ++
-      recomputeAll deps restated (foldWrites M (recomputeOne deps restated M s)) ss
+    recomputeOne deps restated rebased M s ++
+      recomputeAll deps restated rebased (foldWrites M (recomputeOne deps restated rebased M s)) ss
+
+/-- A `set` or `revise` that leaves a rule, or edits a fact that already has one, asks for a
+recompute. `link` and `unlink` record the same request in `Pending.marks`. -/
+def ruleTouched (M : Memory) (ws : List Write) : List Nat :=
+  (ws.filter fun w => w.record.hasRule || (M w.id).hasRule).map (·.id)
 
 structure Graph where
   mem : Memory
@@ -361,7 +370,8 @@ def startPending (G : Graph) : Pending := ⟨⟨G.revs, G.rows, [], []⟩, G.lin
 
 /-- The operations' writes, then the recomputes, on the edges the operations left. -/
 def allWrites (G : Graph) (p : Pending) : List Write :=
-  p.edits ++ recomputeAll (unclosed p.links) p.restated (foldWrites G.mem p.edits) p.marks
+  p.edits ++ recomputeAll (unclosed p.links) p.restated [] (foldWrites G.mem p.edits)
+    (p.marks ++ ruleTouched G.mem p.edits)
 
 def commitFull (fuel : Nat) (G : Graph) (acts : List Action) (limited : Bool) : Graph :=
   match actAll (G.log.length + 1) G.mem (startPending G) acts with

@@ -16,6 +16,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 | `CairnFormal/Commit.lean` | one commit, as the server runs it | version check, operations, size gate, spread, one event, in that order; a stale version or an oversized cone leaves the log untouched; the spread sees the operations' writes; replay over the whole log; append-only, revision chains, locality and no lost update for the combined commit |
 | `CairnFormal/Serve.lean` | idempotent retry, usefulness is not truth | a bound key returns its event and changes nothing, after any later requests; another digest is refused; a refused task binds no key; the index is not an input to the next world |
 | `CairnFormal/Link.lean` | `link` and `unlink` inside the commit | a computed cycle test equal to reachability; a link that closes a cycle refuses the task; every graph a commit leaves is acyclic; closed edge rows never change; the size gate and the spread use the edges after the operations; replay, append-only, revision chains, no lost update and locality hold with links |
+| `CairnFormal/Settle.lean` | the rest of one commit | a `set` or `revise` of a rule asks for a recompute; the clock expires, starts and rebases without a size refusal; retract closes contradiction rows; a rule whose result changes gains a revision; with no link, unlink or rule edit, `commitFull` agrees with `commitAll`; retry binds a key only on `commitFull` |
 
 **How it works.** Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
 
@@ -25,7 +26,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 - If a claim needs a new assumption, change the model document too.
 - In Lean `x / 0 = 0`. Prove divisors positive separately.
 
-**Next:** C4 to C6 describe the proposed score; the server still ranks with reciprocal rank fusion, so they wait. Open in the commit model: the recompute a `set` of a rule asks for, the clock's started and ended dates, and retract closing contradictions.
+**Next:** C4 to C6 describe the proposed score; the server still ranks with reciprocal rank fusion, so they wait. Still outside the commit: evidence and episode operations, late news inside the same event, and the spread's fuel, which is still an abstract bound rather than 50.
 
 Checking the proofs is optional. The first check downloads Lean and the Mathlib modules this package imports, which takes several gigabytes, and later checks reuse that cache. Nothing else in Cairn runs this.
 

@@ -10,3 +10,4 @@ import CairnFormal.History
 import CairnFormal.Commit
 import CairnFormal.Serve
 import CairnFormal.Link
+import CairnFormal.Settle
