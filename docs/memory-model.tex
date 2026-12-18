@@ -202,7 +202,7 @@ Recording a fact and checking it against the world are different fields. A fact 
 A task is a finite sequence of operations, of length between \(1\) and \(500\). The operations are \(\mathsf{assert}\), \(\mathsf{revise}\), \(\mathsf{set}\), \(\mathsf{retract}\), \(\mathsf{verify}\), \(\mathsf{contradict}\), \(\mathsf{link}\), \(\mathsf{unlink}\), \(\mathsf{evidence}\) and \(\mathsf{episode}\). A field an operation does not read refuses the whole task, and nothing is written.
 
 \begin{definition}[Version check]
-A fact operation that names a stored version \(v\) is applicable to \(f\) only when \(\nu_n(f) = v\), or when this same event has already updated \(f\) by an operation. The single-note operation \(\mathsf{record}\) compares the revision identity \(r_n(f)\) instead. If the check fails, the whole task is refused.
+A fact operation that names a stored version \(v\) is applicable to \(f\) only when \(\nu_n(f) = v\), or when this same event has already updated \(f\) by an operation. The single-note operation \(\mathsf{record}\) compares the revision identity \(r_n(f)\) instead. A \(\mathsf{revise}\), \(\mathsf{set}\), \(\mathsf{retract}\) or \(\mathsf{verify}\) on a fact this event has not already updated fails the check when it names neither a version nor a revision. If the check fails, the whole task is refused.
 \end{definition}
 
 \begin{definition}[Idempotency]
@@ -318,7 +318,7 @@ The new label and the new revision, when the rule's result changes, are themselv
 \end{definition}
 
 \begin{definition}[Contradictions]
-Opening a \(\mathsf{CONTRADICTS}\) edge sets both facts to \(\mathsf{contradicted}\). Those facts then affect their dependents through \(\mathsf{DEPENDS\_ON}\). Closing the last unclosed contradiction on a fact sets that fact to \(\mathsf{needs\_verification}\). Retracting or expiring a fact closes the contradictions it belongs to.
+Opening a \(\mathsf{CONTRADICTS}\) edge sets both facts to \(\mathsf{contradicted}\). Those facts then affect their dependents through \(\mathsf{DEPENDS\_ON}\). Closing the last unclosed contradiction on a fact sets that fact to \(\mathsf{needs\_verification}\). When the fact has a rule, the same event then recomputes that rule, and the label at the end of the commit is the rule's result. Retracting or expiring a fact closes the contradictions it belongs to.
 \end{definition}
 
 \begin{definition}[Cycles and size]

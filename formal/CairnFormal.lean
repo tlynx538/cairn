@@ -5,3 +5,5 @@ import CairnFormal.Select
 import CairnFormal.Rules
 import CairnFormal.Maintain
 import CairnFormal.Bounds
+import CairnFormal.Contradict
+import CairnFormal.History
