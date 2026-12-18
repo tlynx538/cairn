@@ -10,6 +10,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 | `CairnFormal/Select.lean` | C9 to C13 | C9 |
 | `CairnFormal/Rules.lean` | the two truth rules in the memory model | both rules, the input partition, and that recomputing keeps verification |
 | `CairnFormal/Maintain.lean` | one commit: replay, locality, spread along `DEPENDS_ON` | the log rebuilds the memory; facts outside the dependency cone are unchanged |
+| `CairnFormal/Bounds.lean` | cycles, the size bound, late news | a new dependency stays acyclic; an assistant task past 2000 facts or 50 edges writes nothing; the clock is exempt; late news leaves the current fact |
 
 **How it works.** Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
 
@@ -19,7 +20,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 - If a claim needs a new assumption, change the model document too.
 - In Lean `x / 0 = 0`. Prove divisors positive separately.
 
-**Next:** cycles, the size bound, and late news in the memory model; C4, C5 and C6 for the score.
+**Next:** contradictions, append-only history, and the version check; C4, C5 and C6 for the score.
 
 Checking the proofs is optional. The first check downloads Lean and the Mathlib modules this package imports, which takes several gigabytes, and later checks reuse that cache. Nothing else in Cairn runs this.
 
