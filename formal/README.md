@@ -4,10 +4,10 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 
 | File | Claims | Proven so far |
 |---|---|---|
-| `CairnFormal/Support.lean` | C1 to C3 | `combine_mem`, `le_combine` (steps towards C1) |
+| `CairnFormal/Support.lean` | C1 to C3 | C1 to C3. C2 goes through `top_bounds` and `top_achieved`: the three largest per-key values are the best choice of at most three |
 | `CairnFormal/Score.lean` | C4 to C6, and that the C5 bound is tight | - |
-| `CairnFormal/Learn.lean` | C7, C8 | every divisor is positive (part of C7) |
-| `CairnFormal/Select.lean` | C9 to C13 | C9 |
+| `CairnFormal/Learn.lean` | C7, C8 | C7 (bound, zero, sign), C8, and C8 as it happens in use (`c8_total`, which needs `Counts.Ok`) |
+| `CairnFormal/Select.lean` | C9 to C13 | C9 to C13. C13 assumes candidate ids are distinct |
 | `CairnFormal/Rules.lean` | the two truth rules in the memory model | both rules, the input partition, and that recomputing keeps verification |
 | `CairnFormal/Maintain.lean` | one commit: replay, locality, spread along `DEPENDS_ON` | the log rebuilds the memory; facts outside the dependency cone are unchanged |
 | `CairnFormal/Bounds.lean` | cycles, the size bound, late news | a new dependency stays acyclic; an assistant task past 2000 facts or 50 edges writes nothing; the clock is exempt; late news leaves the current fact |
@@ -17,6 +17,8 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 | `CairnFormal/Serve.lean` | idempotent retry, usefulness is not truth | a bound key returns its event and changes nothing, after any later requests; another digest is refused; a refused task binds no key; the index is not an input to the next world |
 | `CairnFormal/Link.lean` | `link` and `unlink` inside the commit | a computed cycle test equal to reachability; a link that closes a cycle refuses the task; every graph a commit leaves is acyclic; closed edge rows never change; the size gate and the spread use the edges after the operations; replay, append-only, revision chains, no lost update and locality hold with links |
 | `CairnFormal/Settle.lean` | the rest of one commit | a revise of a rule asks for a recompute, and a set asks only when it writes the rule; the clock expires, starts and rebases without a size refusal; a history of tasks and clock events keeps replay, acyclicity and earlier events; retract and expiry close every unclosed contradiction row of a fact; a rule gains a revision only when its result changes, and the chains stay; with no link, unlink or rule edit, `commitFull` agrees with `commitAll`; retry binds a key only on `commitFull` |
+| `CairnFormal/Filter.lean` | complete filter | the answer is exactly the matching current facts (with `valid_at`, current or expired facts whose interval holds that day); the total is their number, without duplicates; reading every page of an unchanged memory returns the whole answer once, in order; a page read at another event number has no next cursor and cannot finish the answer |
+| `CairnFormal/Disputes.lean` | contradiction rows inside the commit | `contradict`, `resolve`, retract and expiry change the rows in the same event; an opened contradiction leaves both facts `contradicted` when the event is appended; resolving the last one leaves a current handwritten fact `needs_verification`; a fact the task leaves retracted or expired has no open row; a closed row never changes; replay, append-only, revision chains, acyclicity and no lost update hold for this commit; the clock's expiry closes rows in its own event; over any history of tasks and clock events, replay, append-only, revision chains, acyclicity and unchanged closed rows all hold |
 
 **How it works.** Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
 
@@ -26,7 +28,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 - If a claim needs a new assumption, change the model document too.
 - In Lean `x / 0 = 0`. Prove divisors positive separately.
 
-**Next:** C4 to C6 describe the proposed score; the server still ranks with reciprocal rank fusion, so they wait. Still outside the commit: evidence and episode operations, late news inside the same event, and the spread's fuel, which is still an abstract bound rather than 50.
+**Next:** C4 to C6 describe the proposed score; the server still ranks with reciprocal rank fusion, so they wait. Still outside the commit: evidence and episode operations, late news inside the same event, the open and unknown input lists in a rule's revision text, and the spread's fuel, which is still an abstract bound rather than 50. `Disputes.lean` runs retract before `contradict` and `resolve`; the server runs them in task order.
 
 Checking the proofs is optional. The first check downloads Lean and the Mathlib modules this package imports, which takes several gigabytes, and later checks reuse that cache. Nothing else in Cairn runs this.
 
