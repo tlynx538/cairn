@@ -13,6 +13,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 | `CairnFormal/Bounds.lean` | cycles, the size bound, late news | a new dependency stays acyclic; an assistant task past 2000 facts or 50 edges writes nothing; the clock is exempt; late news leaves the current fact |
 | `CairnFormal/Contradict.lean` | contradictions | opening sets both facts to `contradicted`, stored once, no dates; closing the last one leaves a handwritten fact `needs_verification`; `revise` and the spread keep `contradicted` |
 | `CairnFormal/History.lean` | append-only history, the version check | earlier revisions, events and deltas stay unchanged; a new text is a successor of the head, which has at most one; a stale version refuses the whole task |
+| `CairnFormal/Commit.lean` | one commit, as the server runs it | version check, operations, size gate, spread, one event, in that order; a stale version or an oversized cone leaves the log untouched; the spread sees the operations' writes; replay over the whole log; append-only, revision chains, locality and no lost update for the combined commit |
 
 **How it works.** Each claim is written as a `Prop`, for example `def C4 : Prop := ...`. That only *states* it. It is proven when there is a `theorem c4 : C4`. `#guard` lines are worked examples that run at build time; they are tests, not proofs.
 
@@ -22,7 +23,7 @@ Lean 4 statements of the claims in [the retrieval model](../docs/retrieval-model
 - If a claim needs a new assumption, change the model document too.
 - In Lean `x / 0 = 0`. Prove divisors positive separately.
 
-**Next:** C4, C5 and C6 for the score.
+**Next:** idempotent retry, "usefulness is not truth", and `link` and `unlink` inside the combined commit. C4 to C6 describe the proposed score; the server still ranks with reciprocal rank fusion, so they wait.
 
 Checking the proofs is optional. The first check downloads Lean and the Mathlib modules this package imports, which takes several gigabytes, and later checks reuse that cache. Nothing else in Cairn runs this.
 
