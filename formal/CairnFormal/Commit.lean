@@ -22,12 +22,15 @@ is not stored as a revision; its write is on the log and its fact takes the new 
 namespace Cairn
 
 /-- One operation: the version it names and its text, the record it writes, whether that change
-is hard, and whether it revises or verifies the fact. -/
+is hard, whether it revises or verifies the fact, and whether the operation writes the rule.
+`op.text = some _` is a revise. `none` is a set, retract or verify. A set asks for a recompute
+only when `writesRule` is set, as `op_set` does when `new.get("rule")`. -/
 structure Step where
   op : Op
   record : Record
   hard : Bool
   restates : Bool
+  writesRule : Bool
 
 /-- `limited` is `false` only for an event caused by the clock. -/
 structure Task where
@@ -309,7 +312,7 @@ def exampleWorld : World :=
     [⟨1, 0, [], []⟩], exampleDeps⟩
 
 def closeFact0 (v : Nat) : Task :=
-  ⟨[⟨⟨0, none, some v, none⟩, { exampleMemory 0 with phase := Phase.done }, true, false⟩], true⟩
+  ⟨[⟨⟨0, none, some v, none⟩, { exampleMemory 0 with phase := Phase.done }, true, false, false⟩], true⟩
 
 -- The right version: one event, and the spread saw fact 0 closed. The rule became true and
 -- that hard result flagged fact 2. Fact 2 now has the new version.

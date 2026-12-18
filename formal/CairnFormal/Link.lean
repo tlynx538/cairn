@@ -264,12 +264,21 @@ structure Pending where
   marks : List Nat
   restated : List Nat
 
+/-- A revise (`text` present) asks for a recompute when the fact has a rule or the step writes
+one. A set, retract or verify asks only when the step itself writes the rule. -/
+def asksRecompute (before : Memory) (s : Step) : Bool :=
+  if s.op.text.isSome then
+    s.writesRule || s.record.hasRule || (before s.op.fact).hasRule
+  else
+    s.writesRule
+
 def act (n : Nat) (M0 : Memory) (p : Pending) : Action → Option Pending
   | Action.fact s =>
     if passes (p.work.touched.contains s.op.fact) (p.work.rows s.op.fact) s.op then
       some { p with
         work := applyOp n p.work s.op
         edits := p.edits ++ [⟨s.op.fact, s.record, s.hard⟩]
+        marks := if asksRecompute (foldWrites M0 p.edits) s then p.marks ++ [s.op.fact] else p.marks
         restated := if s.restates then p.restated ++ [s.op.fact] else p.restated }
     else none
   | Action.link d q live =>
@@ -290,6 +299,7 @@ theorem act_fact_some (n : Nat) (M0 : Memory) (p p' : Pending) (s : Step)
       p' = { p with
         work := applyOp n p.work s.op
         edits := p.edits ++ [⟨s.op.fact, s.record, s.hard⟩]
+        marks := if asksRecompute (foldWrites M0 p.edits) s then p.marks ++ [s.op.fact] else p.marks
         restated := if s.restates then p.restated ++ [s.op.fact] else p.restated } := by
   simp only [act] at h
   by_cases hp : passes (p.work.touched.contains s.op.fact) (p.work.rows s.op.fact) s.op = true
@@ -354,11 +364,6 @@ def recomputeAll (deps : List Dep) (restated rebased : List Nat) : Memory → Li
     recomputeOne deps restated rebased M s ++
       recomputeAll deps restated rebased (foldWrites M (recomputeOne deps restated rebased M s)) ss
 
-/-- A `set` or `revise` that leaves a rule, or edits a fact that already has one, asks for a
-recompute. `link` and `unlink` record the same request in `Pending.marks`. -/
-def ruleTouched (M : Memory) (ws : List Write) : List Nat :=
-  (ws.filter fun w => w.record.hasRule || (M w.id).hasRule).map (·.id)
-
 structure Graph where
   mem : Memory
   rows : Nat → Row
@@ -368,10 +373,10 @@ structure Graph where
 
 def startPending (G : Graph) : Pending := ⟨⟨G.revs, G.rows, [], []⟩, G.links, [], [], []⟩
 
-/-- The operations' writes, then the recomputes, on the edges the operations left. -/
+/-- The operations' writes, then the recomputes, on the edges the operations left.
+`Pending.marks` holds the link, unlink and rule-edit requests. -/
 def allWrites (G : Graph) (p : Pending) : List Write :=
-  p.edits ++ recomputeAll (unclosed p.links) p.restated [] (foldWrites G.mem p.edits)
-    (p.marks ++ ruleTouched G.mem p.edits)
+  p.edits ++ recomputeAll (unclosed p.links) p.restated [] (foldWrites G.mem p.edits) p.marks
 
 def commitFull (fuel : Nat) (G : Graph) (acts : List Action) (limited : Bool) : Graph :=
   match actAll (G.log.length + 1) G.mem (startPending G) acts with
@@ -757,7 +762,7 @@ def exampleGraph : Graph :=
     [⟨1, 0, [], []⟩], [⟨⟨2, 1, true⟩, 1, none⟩]⟩
 
 def closeZero : Action :=
-  Action.fact ⟨⟨0, none, some 3, none⟩, { exampleMemory 0 with phase := Phase.done }, true, false⟩
+  Action.fact ⟨⟨0, none, some 3, none⟩, { exampleMemory 0 with phase := Phase.done }, true, false, false⟩
 
 -- Close fact 0 and link 1 to it in one task. The recompute sees the new edge and the closed
 -- input: the rule turns true, and that hard result flags fact 2.
