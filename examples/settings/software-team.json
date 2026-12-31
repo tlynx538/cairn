@@ -1,0 +1,8 @@
+{
+  "link_types": ["repo", "service", "incident", "release", "person"],
+  "identifiers": [
+    {"pattern": "INC-([0-9]{3,6})", "entity": "incident:{1}"},
+    {"pattern": "v([0-9]+\\.[0-9]+\\.[0-9]+)", "entity": "release:{1}"}
+  ],
+  "shared_types": ["incident", "release"]
+}

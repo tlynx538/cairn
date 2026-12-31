@@ -1,0 +1,4 @@
+{
+  "link_types": ["project", "person"],
+  "identifiers": [{"pattern": "INC-([0-9]{3,6})", "entity": "incident:{1}"}]
+}

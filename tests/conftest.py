@@ -11,9 +11,13 @@ import psycopg
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
-from cairn import db, vectors  # noqa: E402
+from cairn import db, settings, vectors  # noqa: E402
 
 PG = os.environ.get("CAIRN_TEST_PG")
+os.environ["CAIRN_OBSERVATION_SOURCE"] = "generated_test"  # every observation a test produces is labelled as such (learn.py provenance)
+# Identifier settings for tests that need them (fixture `ids`): parts are "P" and six digits; explicit refs of these types link.
+TEST_SETTINGS = {"link_types": ["project", "item", "group", "person"], "identifiers": [{"pattern": "P[0-9]{6}", "entity": "item:{0}"}],
+                 "shared_types": ["item", "group"]}
 
 
 class FakeEmbed:
@@ -39,6 +43,11 @@ class FakeEmbed:
             v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 384] += 1
         n = math.sqrt(sum(x * x for x in v)) or 1
         return [x / n for x in v]
+
+
+@pytest.fixture
+def ids(monkeypatch):
+    cfg = settings.parse(TEST_SETTINGS); monkeypatch.setattr(settings, "get", lambda: cfg); return cfg
 
 
 @pytest.fixture

@@ -1,2 +1,6 @@
 Cairn
 Copyright 2026 Vinayak Jaiwant Mooliyil
+
+This product includes server/cairn/assets/cl100k_base.tiktoken, the cl100k_base encoding ranks
+distributed with tiktoken, Copyright (c) 2022 OpenAI, Shantanu Jain, under the MIT License
+(see server/cairn/assets/NOTICE.md).

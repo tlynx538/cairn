@@ -1,9 +1,11 @@
 # Cairn as a mathematical model: reading within a token budget
 
-**Status: proposed. Nothing here is built, and no weight has been measured.** This page states what Cairn's reads must do as a
-mathematical problem, precisely enough to test each claim, prove it later, and build it in batches (section 8). [MATH.md](../MATH.md) models how
-knowledge is stored and changed; this page models which part of it to return. The claims C1 to C13 are stated in Lean in [`formal/`](../formal/README.md).
-That directory is source only: Cairn does not download Lean or Mathlib. "Checked" means the formula held in 40,000 random cases with exact fractions; that is a test, not a proof.
+**Status: built (0.2.0) as the `brief` tool, with the starting values below. No weight has been measured on real questions yet: the default
+profile is a starting point, not a benchmark result.** This page states what Cairn's reads must do as a mathematical problem, precisely enough to
+test each claim and prove it. [MATH.md](../MATH.md) models how knowledge is stored and changed; this page models which part of it to return.
+The claims C1 to C13 are proven in Lean in [`formal/`](../formal/README.md), and the must-show rule is linked to C9 there (`MustShow.lean`).
+"Proven" below means those proofs; the code is tied to them by tests that run the same Lean definitions ([conformance.md](conformance.md)).
+Section 8 lists where the code and this page differ.
 
 ## 1. The problem
 
@@ -131,7 +133,7 @@ Which links count:
 - N uses `D(g)`, never `S(g)`. Circular links cannot raise each other, and one pass is enough.
 - g needs a D even when it is not a candidate. g that is contradicted or needs verification gives no support (decision 4).
 
-Checked: N stays in [0, 1], does not depend on the order of links, and never falls when a link is added or an x rises.
+Proven (C1 to C3): N stays in [0, 1], does not depend on the order of links, and never falls when a link is added or an x rises.
 
 ### Learned adjustment L
 
@@ -146,7 +148,7 @@ L    = Lmax * (rate - mean) / (rate + mean)
 - Example with s = s0 = 20, r0 = 0.2, Lmax = 0.05: a kind shown 40 times and needed 20 times, with no other kind seen yet, gets L = 0.0038.
   Leaving its own counts out of the totals would give 0.0167.
 - L compares a kind with the average. A plain running average of positive feedback would push every kind to the maximum.
-- Checked: one more *needed* among the same showings always raises L, and one more showing that was not needed always lowers it.
+- Proven (C7, C8): L stays inside ±Lmax and is 0 without data; one more *needed* among the same showings always raises L, and one more showing that was not needed always lowers it.
   **A showing that was needed can still lower L**, because the average rises too. Don't write a test that says otherwise.
 - Facts in M are not counted: they are shown whatever their score. Facts fetched after being left out are recorded apart, since they count as needed by construction.
 - Computed offline and published as a numbered version. Switching or rolling back moves one pointer.
@@ -172,7 +174,7 @@ for f in C - M, by (-S, id):
 - Only identical texts are shown once, with all their keys, and never inside M. "Do this" and "do not do this" are close in meaning.
 - The reply lists: E, facts left out per topic, doubtful facts, notes in scope, and the weights version. `needs_verification` is always labelled.
 
-Checked: M is returned for any scores and budget; the optional part fits in `room`; if everything fits, everything is returned; returned and left-out facts
+Proven (C9 to C13): M is returned for any scores and budget; the optional part fits in `room`; if everything fits, everything is returned; returned and left-out facts
 together are exactly C; the order of the input changes nothing (this is why M needs its own sort).
 
 **Not promised:** that a larger budget keeps every earlier fact. With scores 0.9 (10 tokens) and 0.8 (5 tokens), a budget of 5 returns the second and 10 returns only
@@ -205,32 +207,46 @@ Same questions and same budget for every variant, compared in pairs: `get_state`
 is removed. Measured: needed facts missed, must-show facts missed (must be 0), tokens returned. Questions come from public data sets or invented
 examples, never from someone's private store.
 
-## 8. Batches
+## 8. What is built, and where it differs from this page
 
-Each batch is one pull request, useful alone, and leaves the existing tools unchanged.
-
-| # | Batch | Needs | Done when |
-|---|---|---|---|
-| 0 | **Decisions** in section 9 | - | each has an answer written here |
-| 1 | **Must-show read:** scope, *touches* and M, in SQL, without any score | 0 (1, 2) | tests cover every row of the tables in section 3, a hold filed under another entity, and both sides of a contradiction |
-| 2 | **Scoring and selection as pure functions:** no database, exact fractions | 0 (3, 4) | a property test for each "Checked" line and a fixed test for each example and edge case |
-| 3 | **Benchmark** and the numbers of today's reads | - | `get_state` and `search` run on the same questions and report the measures of section 7 |
-| 4 | **Relevance D:** `c0` and `c1` per setup, word weights, missing parts | 2, 3 | D beats the present order on tuning questions, with the service up and down |
-| 5 | **`brief` with M + D** | 1, 2, 4 | beats `get_state` and `search` on held-out questions; no must-show fact missed |
-| 6 | **Priors P** per intent | 5 | beats batch 5, or is dropped |
-| 7 | **Links by identifier**, then **support N** | 5 | beats the best variant so far, or is dropped |
-| 8 | **Erasing data**, then a **usage log:** off by default, outside `mon`, deleted on a schedule | 5 | erasure is tested end to end; the log holds shown, needed and fetched-later apart |
-| 9 | **Learned L:** off by default | 8, enough logged use | beats the best variant on held-out questions; the role that learns can write only weights |
-
-Batches 1, 2 and 3 do not depend on each other. Batch 1 is worth having even if all ranking is dropped.
-
-## 9. Open decisions
-
-| # | Question | Suggestion |
+| Part | Code | Tests |
 |---|---|---|
-| 1 | What happens when the question names no known entity? | search, and say that no holds were checked; don't guess the scope from scores |
-| 2 | Is an open action that blocks something in scope must-show? | yes, it stops work just like a blocker |
+| Scope, candidates, must-show | `server/cairn/scope.py`; the rule is `formal/CairnFormal/MustShow.lean` | `tests/test_scope.py` (the Python rule against the Lean one, on every combination of fields) |
+| Score and selection, exact fractions | `server/cairn/rank.py` | `tests/test_rank.py` (against Lean's `meaning`, `relevance`, `support`, `Terms.score`, `reply`, `leftOut`) |
+| `brief`: one snapshot, budget of the whole reply, long notes, fit loop | `server/cairn/brief.py`, `tokens.py` | `tests/test_brief.py`, `tests/test_stabilization.py` |
+| Identifier links | `server/cairn/linking.py`, `settings.py`, `graph.Tx.relink` | `tests/test_linking.py` |
+| Usage log and feedback | `server/cairn/usage.py`, schema `usage` | `tests/test_usage.py` |
+| Learned L, offline, off by default | `server/cairn/learn.py`, `cairn-admin learn` | `tests/test_learn.py` |
+| Claims on work | `server/cairn/claims.py` | `tests/test_claims_concurrency.py` |
+| Benchmark and calibration | `benchmarks/brief/` | a smoke run with a fictional example |
+
+Starting values: a = 1/5, Pmax = 1/10, Lmax = 1/20 (reach 1/2), b = 1/2. Link strengths `w`: 4/5 from a fact's prerequisite, from what blocks it and from
+what resolves it; 2/5 in the other direction; 1/5 for `RELATED_TO`; 1/10 for two facts about the same entity of a shared type. Prior: +1/10 for open
+actions. Learning prior: s0 = 5, r0 = 1/5, s = 20. Profiles: `direct` (S = D, the neutral reference), `prior`, `neighbours` and `prior+neighbours` (the default).
+
+Where the code differs from sections 2 to 7:
+- **Scope.** A question and at least one entity are required; an empty scope is refused, not answered by search. Entities the question names join
+  the scope only through the configured link types and ids (`settings.py`); without settings, none do.
+- **Candidates.** The facts of E, the sources of an in-effect `APPLIES_TO` or `BLOCKS` link to E, and the sources of a `BLOCKS` link to those. Facts
+  linked by other fact-to-fact links are not candidates: they only lend support.
+- **Must-show.** An open action is must-show when it blocks an entity of E or a candidate that is not done or cancelled. A contradicted candidate is
+  must-show; its partner is must-show only if it is a candidate too.
+- **Shared entities.** Two facts about the same entity support each other (SHARED) only for the types in `shared_types`, never for the scope's own
+  entities.
+- **Calibration.** `c0` and `c1` come from the settings file, not from the embedding setup's row. The defaults are provisional values for
+  granite-107m; recalibrate (`benchmarks/brief/calibrate.py`) after changing the model.
+- **Budget.** Counted in reference tokens (cl100k_base, bundled) of the whole reply as sent, metadata included. If the rendered reply is over, the
+  selection runs again at a smaller budget, at most 8 times, then must-show only.
+- **Long texts** come back as their best passage, marked `partial` with its `span`. **No texts are merged**, identical or not.
+- **Not yet:** erasing data; any measurement on real questions.
+
+## 9. Decisions taken
+
+| # | Question | Built as |
+|---|---|---|
+| 1 | What happens when the question names no known entity? | the reply is incomplete (`complete: false`, `unresolved`); never "no holds" |
+| 2 | Is an open action that blocks something in scope must-show? | yes, while its target is in scope and not finished |
 | 3 | Which relevance gap must always win? | 0.5: a = 0.2, Pmax = 0.10, Lmax = 0.05 |
-| 4 | Does a doubtful neighbour lend support? | no |
-| 5 | Which intents come first? | answer a question, plan the next step, write a reply, check the evidence |
-| 6 | Very connected entities: is there a cutoff in scoring? | no: only three links count, and a cutoff would make an extra link remove support |
+| 4 | Does a doubtful neighbour lend support? | no: only `recorded` neighbours that are current |
+| 5 | Which intents come first? | answer, reply, check_evidence; anything else is balanced |
+| 6 | Very connected entities: is there a cutoff in scoring? | no: only three links count |
