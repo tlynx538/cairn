@@ -6,16 +6,18 @@ Text lives once, in public.facts (revisions), public.episodes and kg.document. T
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import difflib
 import hashlib
 import json
 import re
 import time
+import weakref
 
 from psycopg.types.json import Jsonb
 
-from . import db, vectors
+from . import db, linking, vectors
 from .db import Conflict
 
 TYPES = {"note", "attribute", "action", "blocker", "hold", "decision", "conclusion"}
@@ -207,6 +209,7 @@ class Tx:
             self.log("assert", node, delta={k: [None, _plain(v)] for k, v in cols.items() if v is not None and k != "entity_id"})
             self.touched[node] = "op"
         self.new_text.append(("fact", node, r["id"], entity, key, value)); self.restated.add(node)
+        self.relink(node)
         if new.get("rule"):
             self.recompute.add(node)
         for d in op.get("depends_on") or []:
@@ -234,6 +237,8 @@ class Tx:
         if same:  # nothing new to store: keep the revision, add the evidence
             self.support(f["rev_id"], op.get("sources"))
             self.update(f, "set", {k: v for k, v in new.items() if k != "occurred_at"})
+            if new.get("rule") and not f["rule"]:  # now computed: its text no longer names what it is about
+                self.relink(f["node_id"])
             return {"fact": f["ref"], "id": f["rev_id"], "supersedes_id": old["supersedes_id"], "recorded_at": old["recorded_at"], "unchanged": True}
         r = self.revision(old["entity"], old["key"], value, data, op.get("sources"), f["rev_id"])
         self.support(r["id"], op.get("sources"))
@@ -243,6 +248,7 @@ class Tx:
         if f["truth"] == "contradicted":  # only clearing the contradiction itself resolves it
             new["truth"] = "contradicted"
         self.update(f, "revise", new, op.get("reason"))
+        self.relink(f["node_id"])
         if new.get("rule") or f["rule"]:
             self.recompute.add(f["node_id"])
         self.new_text.append(("fact", f["node_id"], r["id"], old["entity"], old["key"], value))
@@ -270,10 +276,14 @@ class Tx:
         f = self.fact(op.get("fact")); self.check_version(f, op)
         if f["invalid"]:
             raise Conflict(f"{f['ref']} is {f['invalid']}")
+        if f["valid_to"] is not None and f["valid_to"] <= self.c.execute("SELECT clock_timestamp() AS t").fetchone()["t"]:
+            raise Conflict(f"{f['ref']} ended at {f['valid_to']:%Y-%m-%d %H:%M} UTC (not settled yet): assert it again instead")  # reads settle at their own moment
         new = self.fields(op, f)
         self.update(f, "set", new, op.get("reason"))
         if new.get("rule"):
             self.recompute.add(f["node_id"])
+            if not f["rule"]:  # now computed: its text no longer names what it is about
+                self.relink(f["node_id"])
         self.support(f["rev_id"], op.get("sources"))
         if new.get("state") in ("done", "cancelled"):
             for s in op.get("sources") or []:
@@ -325,8 +335,11 @@ class Tx:
             raise Invalid(f"{rel['name']} cannot go from {sk} to {dk}")
         if s == d:
             raise Invalid("a node cannot relate to itself")
-        if rel["name"] == "CONTRADICTS" and s > d:
-            s, d = d, s  # symmetric: store once
+        if rel["name"] == "CONTRADICTS":
+            if any(x["invalid"] or x["waiting"] for x in map(self.fact_by_id, (s, d))):  # by link as by contradict
+                raise Invalid("both facts must be current")
+            if s > d:
+                s, d = d, s  # symmetric: store once
         if rel["dependency"]:
             for n in (s, d):
                 if self.fact_by_id(n)["invalid"]:
@@ -339,6 +352,14 @@ class Tx:
         e = self.c.execute("""INSERT INTO kg.edge (src, rel, dst, note, opened_by, valid_from, valid_to, waiting) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                               ON CONFLICT (src, rel, dst) WHERE closed_by IS NULL DO NOTHING RETURNING id""",
                            (s, rel["name"], d, op.get("note"), self.event, vf, vt, (vf and vf > self.now) or None)).fetchone()
+        if not e and rel["name"] == "APPLIES_TO":  # a person links what a rule linked: it becomes theirs, so no revision removes it
+            if (vf or vt) and self.c.execute("SELECT 1 FROM kg.edge WHERE src=%s AND rel='APPLIES_TO' AND dst=%s AND closed_by IS NULL AND origin=%s",
+                                             (s, d, linking.RULE)).fetchone():
+                raise Invalid("this link was derived from the fact's text; link it without dates, or unlink it first")
+            r = self.c.execute("""UPDATE kg.edge SET origin='manual' WHERE src=%s AND rel='APPLIES_TO' AND dst=%s AND closed_by IS NULL
+                                  AND origin=%s RETURNING id""", (s, d, linking.RULE)).fetchone()
+            if r:
+                self.log("link", edge_id=r["id"], delta={"origin": [linking.RULE, "manual"]}, reason=op.get("note"))
         if e:
             self.log("link", edge_id=e["id"], reason=op.get("note"))
             if rel["name"] == "CONTRADICTS":
@@ -402,6 +423,25 @@ class Tx:
             self.op_link({"src": f"episode:{r['id']}", "rel": "APPLIES_TO", "dst": f"entity:{e}"})
         self.new_text.append(("episode", n, None, (ents or [None])[0], op["task"], op["summary"]))
         return {"episode": r["id"], "id": r["id"], "recorded_at": r["recorded_at"]}
+
+    # ----- identifier links (linking.py)
+    def relink(self, node_id, undo=False) -> int:
+        """Make the fact's rule links (APPLIES_TO, origin rule:idlink) what its stored text and data name: open the missing ones, close those
+        no longer named. Manual links are never touched. undo: close all its rule links. Returns the number of changes."""
+        f = self.c.execute("""SELECT f.node_id, f.invalid, f.rule, e.ref AS entity, r.value, r.data FROM kg.fact f JOIN kg.node e ON e.id=f.entity_id
+                              JOIN facts r ON r.id=f.rev_id WHERE f.node_id=%s""", (node_id,)).fetchone()
+        want = set() if undo or f["invalid"] or f["rule"] else set(linking.targets(f["value"], f["data"], f["entity"]))
+        have = {r["ref"]: r for r in self.c.execute("""SELECT e.id, e.origin, n.ref FROM kg.edge e JOIN kg.node n ON n.id=e.dst
+                                                       WHERE e.src=%s AND e.rel='APPLIES_TO' AND e.closed_by IS NULL AND n.kind='entity'""", (node_id,))}
+        n = 0
+        for ref in sorted(want - set(have)):
+            e = self.c.execute("""INSERT INTO kg.edge (src, rel, dst, opened_by, origin) VALUES (%s,'APPLIES_TO',%s,%s,%s) RETURNING id""",
+                               (node_id, self.node("entity", ref), self.event, linking.RULE)).fetchone()
+            self.log("link", edge_id=e["id"], reason="idlink"); n += 1
+        for ref, e in sorted(have.items()):
+            if e["origin"] == linking.RULE and ref not in want:
+                self.close_edge(e, "idlink"); n += 1
+        return n
 
     # ----- truth maintenance
     def propagate(self):
@@ -507,8 +547,9 @@ def check_fields(ops: list[dict]) -> None:
 
 
 def commit(ops: list[dict], user: str, task: str | None = None, type: str = "task", idempotency_key: str | None = None,
-           occurred_at=None) -> dict:
-    """Apply a list of operations as one event, or nothing at all."""
+           occurred_at=None, guard=None) -> dict:
+    """Apply a list of operations as one event, or nothing at all.
+    guard: server-internal precondition, called with the connection under the head lock; it raises Conflict to abort."""
     if not ops or len(ops) > 500:
         raise Invalid("1 to 500 operations required")
     for o in ops:
@@ -529,6 +570,8 @@ def commit(ops: list[dict], user: str, task: str | None = None, type: str = "tas
         db.count(c, "commits"); db.count(c, "head_wait_ms", waited); db.count(c, "head_wait_over_100ms", waited > 100)
         if idempotency_key and (done := _replay(c, idempotency_key, digest)):
             return done
+        if guard:
+            guard(c)
         ev = (head or 0) + 1
         c.execute("INSERT INTO kg.event (id, prev_id, type, task, idem_key, request_hash, occurred_at, recorded_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
                   (ev, head, type, task, idempotency_key, digest, occurred, user))
@@ -585,9 +628,48 @@ def settle() -> None:
     """Before every read and write: if a start or end date has passed since the last event, record that first, so what
     depends on it is already recomputed or flagged. Costs one small query when nothing is due."""
     with db.connect() as c:
-        due = c.execute("SELECT " + " OR ".join(f"EXISTS ({q.split(' ORDER BY')[0]})" for q in DUE.values()) + " AS due").fetchone()["due"]
-    if due:
+        pending = due(c)
+    if pending:
         expire_due()
+
+
+def due(c) -> bool:
+    """Whether a start or end date has passed (at the transaction's now()) that no event has recorded yet."""
+    return c.execute("SELECT " + " OR ".join(f"EXISTS ({q.split(' ORDER BY')[0]})" for q in DUE.values()) + " AS due").fetchone()["due"]
+
+
+SETTLED: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()  # connection -> start time of its settled transaction
+
+
+def settled(c) -> bool:
+    """Whether c is still in the transaction read_tx validated: same backend transaction (its now() is that transaction's start)."""
+    t = SETTLED.get(c)
+    return t is not None and c.execute("SELECT now() AS t").fetchone()["t"] == t
+
+
+@contextlib.contextmanager
+def read_tx(tries: int = 3):
+    """A REPEATABLE READ transaction whose snapshot is settled at its own time. now() is fixed for the
+    transaction, so the validity filters and this check use one moment; the check is the first statement, so it also fixes the snapshot.
+    A boundary that passed after settle() is settled and the read retried; if that keeps happening, the read is refused, never served
+    with a fact already ended and its dependants not yet recomputed.
+    now() is the transaction's start, the snapshot is taken by the check: an event another session recorded in between (recorded_at is
+    clock_timestamp(), after that writer's own now()) may have settled a boundary later than this read's now(). Such a snapshot is
+    also retried. Callers that pass a connection on (scope.read) require one from here (SETTLED)."""
+    for _ in range(tries):
+        settle()
+        with db.connect() as c:
+            c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            r = c.execute("SELECT (" + " OR ".join(f"EXISTS ({q.split(' ORDER BY')[0]})" for q in DUE.values())
+                             + " OR EXISTS (SELECT 1 FROM kg.event WHERE recorded_at > now())) AS unsettled, now() AS t").fetchone()
+            if not r["unsettled"]:
+                SETTLED[c] = r["t"]
+                try:
+                    yield c
+                finally:
+                    SETTLED.pop(c, None)
+                return
+    raise Conflict("dates kept passing during the read, so it could not see one settled moment; retry")
 
 
 def expire_due(user: str = "cairn:expiry") -> dict | None:
@@ -612,3 +694,24 @@ def expire_due(user: str = "cairn:expiry") -> dict | None:
         tx.propagate(); vectors.store(c, tx.new_text, None)
         c.execute("UPDATE kg.head SET event_id=%s", (ev,)); c.commit()
         return {"event_id": ev, "expired": len(due["ended facts"]) + len(due["ended links"]), "started": len(due["started facts"]) + len(due["started links"])}
+
+
+def relink_all(entity: str | None = None, undo: bool = False, apply: bool = True) -> dict | None:
+    """Backfill (or undo) identifier links for every current fact, as one event under the head lock. None when nothing would change.
+    apply=False: count the changes and roll back."""
+    with db.connect() as c:
+        head = c.execute("SELECT event_id FROM kg.head FOR UPDATE").fetchone()["event_id"]
+        ev = (head or 0) + 1
+        c.execute("INSERT INTO kg.event (id, prev_id, type, task, recorded_by) VALUES (%s,%s,'idlink',%s,'cairn:idlink')",
+                  (ev, head, f"idlink v{linking.VERSION}" + (" undo" if undo else "")))
+        tx = Tx(c, ev, "cairn:idlink", None)
+        ids = [r["node_id"] for r in c.execute("SELECT node_id FROM kg.current WHERE %s::text IS NULL OR entity=%s ORDER BY node_id", (entity, entity))]
+        if undo:  # also facts no longer current that still carry rule links
+            ids = sorted(set(ids) | {r["src"] for r in c.execute("""SELECT DISTINCT e.src FROM kg.edge e JOIN kg.fact f ON f.node_id=e.src
+                JOIN kg.node n ON n.id=f.entity_id WHERE e.origin=%s AND e.closed_by IS NULL AND (%s::text IS NULL OR n.ref=%s)""", (linking.RULE, entity, entity))})
+        n = sum(tx.relink(i, undo) for i in ids)
+        if not n or not apply:
+            c.rollback()
+            return None if not n else {"event_id": None, "changes": n, "applied": False}
+        c.execute("UPDATE kg.head SET event_id=%s", (ev,)); c.commit()
+        return {"event_id": ev, "changes": n, "applied": True}

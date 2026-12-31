@@ -21,6 +21,7 @@ It runs on your own computer or server. Claude Code, Codex, Cursor and anything 
 | Know why something is believed | stores the source with each fact, and when it was last checked |
 | Notice that a conclusion is out of date | flags it when something it depends on changes |
 | See what was known last month | keeps every version |
+| Answer within a small context | `brief` returns what must be seen (holds, blockers, contradictions) and the most relevant rest, within a token budget |
 
 It suits software projects, research, client work, household admin, or any work that several assistants or people share.
 
@@ -34,7 +35,8 @@ in one transaction:
 2. **An append-only history** of every change.
 3. **A search index** over meaning, words, exact codes and message-ids.
 
-Lists and counts read the graph. Search is only for finding a starting point.
+Lists and counts read the graph. Search is only for finding a starting point. `brief` answers one question within a token budget: rules
+decide what must be shown, and a score decides the rest ([retrieval model](docs/retrieval-model.md)).
 
 ## The math behind it
 
@@ -97,6 +99,17 @@ S = \frac{1}{60 + r_{\text{meaning}}} + \frac{1}{60 + r_{\text{words}}} + \frac{
 
 The score says how relevant a result is, not whether it is true.
 
+**`brief` reads within a budget.** Open holds and blockers, contradictions and open actions that block something in scope are always
+returned. The rest is ordered by
+
+```math
+S = D + a\,N + P + L
+```
+
+where $D$ is the fact's own relevance (meaning and words), $N = 1 - \prod_{3\text{ largest}}(1 - x)$ is support from linked facts, $P$ a
+prior and $L$ a learned adjustment, off until a person turns it on. With $a = 0.2$, $|P| \le 0.1$ and $|L| < 0.05$, a fact more than 0.5
+more relevant always ranks higher. These claims are proven in Lean ([`formal/`](formal/README.md)).
+
 ## Quick start
 
 You need Docker with Compose. The first build downloads an embedding model. After that, no text leaves your machine.
@@ -145,14 +158,18 @@ Edit that file, or start from an example for [research](examples/vocabularies/re
 [software team](examples/vocabularies/software-team.md) or a [household](examples/vocabularies/household.md). Then run
 `docker compose restart mcp`. No code changes are needed.
 
+Ids that name things in your work (ticket numbers, invoice ids, `project:` refs in text) go in a second file, `settings.json`: facts that
+mention them are linked to those entities, and `brief` adds them to its scope when a question names them. See [operations](docs/operations.md#settings-ids-and-calibration).
+
 ## Documentation
 
 - [Guide for assistants](docs/agent-guide.md): which tool to use, and how to write good facts
 - [Design](docs/design.md): data model, guarantees and limits
-- [Cairn as a mathematical model: reading within a token budget](docs/retrieval-model.md): proposed, not built
+- [Cairn as a mathematical model: reading within a token budget](docs/retrieval-model.md): how `brief` chooses what to return
+- [Conformance](docs/conformance.md): tests that tie the server to the Lean model
 - [Formal proofs](formal/README.md): Lean proofs of the memory model and the retrieval claims, with every claim listed. Sources only; the usual setup does not install Lean
 - [The math](MATH.md): the full formal model, equations, algorithms and costs
-- [Operations](docs/operations.md): keys, sharing with a team, backups, changing the model
+- [Operations](docs/operations.md): keys, sharing with a team, backups, changing the model, settings, learned weights, benchmark
 
 ## Limits
 
@@ -170,7 +187,8 @@ CAIRN_TEST_PG="host=127.0.0.1 port=5433 user=postgres" pytest tests
 ```
 
 Each test creates and drops its own database. Use a throwaway server, never one with real data.
-The tests in `test_embedding.py` are skipped unless the embedder's packages and models are installed.
+The tests in `test_embedding.py` are skipped unless the embedder's packages and models are installed. The conformance tests (and the
+Lean-backed cases in other files) are skipped unless `formal/` is built: run `formal/check.sh` first ([conformance](docs/conformance.md)).
 
 ## License
 

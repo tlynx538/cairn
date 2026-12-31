@@ -1,6 +1,6 @@
 # Formal proofs
 
-Lean 4 proofs of the claims in [the memory model](../docs/memory-model.tex) and [the retrieval model](../docs/retrieval-model.md): 405 theorems in 16 files. This directory holds the sources only, about 250 KB. Lean, Mathlib and the build cache are not in the repository, and Cairn's usual setup does not download them.
+Lean 4 proofs of the claims in [the memory model](../docs/memory-model.tex) and [the retrieval model](../docs/retrieval-model.md): 408 theorems in 17 files. This directory holds the sources only, about 250 KB. Lean, Mathlib and the build cache are not in the repository, and Cairn's usual setup does not download them.
 
 The proofs are about models of Cairn written by reading `server/cairn/graph.py` and `retrieval.py`. They show that the models have these properties. They do not show that the Python and SQL match the models: that needs conformance tests, which don't exist yet (see [Limits](#limits)).
 
@@ -30,7 +30,7 @@ Definitions in the model that are also proved:
 
 ### Retrieval model
 
-C1 to C13 from `docs/retrieval-model.md`. They describe the **proposed** score `S = D + a·N + P + L` and budgeted selection. The server does not compute them yet: `search` ranks by reciprocal rank fusion (`TUNE`, k = 60). These proofs say what the design guarantees if it is built.
+C1 to C13 from `docs/retrieval-model.md`. They describe the score `S = D + a·N + P + L` and budgeted selection that the `brief` tool uses (`server/cairn/rank.py`, exact fractions). `search` still ranks by reciprocal rank fusion (`TUNE`, k = 60); these claims are not about it.
 
 Symbols: `D` own relevance, `N` support from linked facts, `P` prior, `L` learned weight, `a`, `Pmax`, `Lmax` their caps, `B` the token budget, `M` the facts that must be shown.
 
@@ -53,8 +53,8 @@ Symbols: `D` own relevance, `N` support from linked facts, `P` prior, `L` learne
 `ScoreLink.lean` builds D, N and L from their definitions and proves each is in range (`termsOf_ok`), so C4 to C6 hold for the computed terms, not only for numbers assumed to be in range. P has no definition yet and its range is assumed. The weights in `suggested` are an open decision; nothing depends on them.
 
 What the proofs assume, and what is left out on purpose:
-- C9 takes "must show" as given. Whether the server marks the right facts (open holds and blockers, contradictions in scope) is not modelled.
-- In Lean `x / 0 = 0`. D's calibration needs `c0 < c1`, which the configuration check must enforce; the range proof holds either way.
+- C9 takes "must show" as given. `MustShow.lean` states the server's rule on the stored fields it reads (`mustRow`) and proves that every row it marks is returned (`mandatory_returned`); that the SQL assembles the right rows is tested, not proved (`tests/test_scope.py`).
+- In Lean `x / 0 = 0`. D's calibration needs `c0 < c1`; the settings check (`settings.py`) and `rank.meaning` refuse anything else. The range proof holds either way.
 - A larger budget can return fewer of the facts a smaller one returned. This is not claimed, and is false.
 
 ## Limits
@@ -62,8 +62,8 @@ What the proofs assume, and what is left out on purpose:
 - **Models, not the server.** A bug in the Python or SQL would not show. Conformance tests generated from the executable Lean definitions are the bridge.
 - **Not modelled:** `evidence` and `episode` operations, late news inside the same event, and the open and unknown input lists in a rule's revision text.
 - **Simplified:** the spread runs on abstract fuel rather than a depth of 50; `Disputes.lean` runs retract before `contradict` and `resolve`, while the server runs operations in task order; the model does not refuse contradicting a fact that is waiting to start.
-- **Open difference:** for `valid_at` reads the server counts facts that held at that time but have expired since, and the memory model leaves them out.
-- **Not compared with the server:** C9 to C13 against the server's budgeted selection, once it exists.
+- **`valid_at`:** the server counts facts that held at that time but have expired since. The executable `Filter.lean` does too, and the conformance tests use it; earlier prose here said otherwise.
+- **Compared with the server by tests, not proofs:** the server runs the same definitions' results through [conformance tests](../docs/conformance.md) (they need this directory built). A bug outside the cases they cover would not show.
 
 ## Files
 
@@ -81,6 +81,7 @@ What the proofs assume, and what is left out on purpose:
 | `Filter.lean` | the complete filter and paging |
 | `Disputes.lean` | contradiction rows inside the commit, over any history |
 | `Support.lean`, `Score.lean`, `ScoreLink.lean`, `Learn.lean`, `Select.lean` | C1 to C13 |
+| `MustShow.lean` | the server's must-show rule, linked to C9 |
 
 ## How the proofs work
 

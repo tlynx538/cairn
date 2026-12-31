@@ -1,0 +1,16 @@
+{
+  "facts": [
+    {"entity": "project:atlas", "key": "hold.launch", "type": "hold", "state": "open", "topic": "release", "value": "Do not launch until the security review is signed off."},
+    {"entity": "project:atlas", "key": "owner", "type": "attribute", "value": "Dana leads the project; person:dana."},
+    {"entity": "project:atlas", "key": "budget", "type": "attribute", "topic": "money", "value": "Budget approved: 40,000 for the first phase."},
+    {"entity": "project:atlas", "key": "ask.access", "type": "action", "state": "open", "waiting_on": "it", "topic": "access", "value": "Waiting for IT to grant database access to the analysts."},
+    {"entity": "project:atlas", "key": "decision.db", "type": "decision", "topic": "architecture", "value": "We use PostgreSQL with pgvector; no separate vector database."},
+    {"entity": "project:atlas", "key": "incident.note", "type": "note", "topic": "ops", "value": "INC-4412: the nightly import failed twice; retries now back off."},
+    {"entity": "project:atlas", "key": "ask.review", "type": "action", "state": "done", "topic": "release", "value": "Asked the security team for a review date."},
+    {"entity": "project:atlas", "key": "meeting.1", "type": "note", "topic": "meetings", "value": "Kickoff: scope agreed, weekly sync on Tuesdays."},
+    {"entity": "project:atlas", "key": "meeting.2", "type": "note", "topic": "meetings", "value": "Sync: dashboards moved to the second phase."},
+    {"entity": "project:atlas", "key": "risk.data", "type": "note", "topic": "risk", "value": "Some source files arrive late on Mondays."},
+    {"entity": "person:dana", "key": "role", "type": "attribute", "value": "Engineering manager, prefers written updates."}
+  ],
+  "links": [["project:atlas/ask.access", "BLOCKS", "entity:project:atlas"]]
+}

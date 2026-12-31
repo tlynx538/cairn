@@ -18,6 +18,8 @@ assistants -> MCP server (server.py) -> graph.py (writes) / retrieval.py (reads)
 | A retry is harmless | `idempotency_key`; repeating stored information creates no new revision |
 | Outdated conclusions are noticed | see "When something changes" |
 | Lists are complete | `find_facts` filters stored columns and returns a total and a cursor |
+| Holds are never ranked away | `brief` decides must-show facts by rules on stored fields, before any score; they are returned over any budget |
+| A read is one moment | reads run in one REPEATABLE READ snapshot, settled at its own time; a date that passed during the read makes it retry |
 | Recorded is not verified | `truth` and `verified_at` are separate from `recorded_at` |
 | Unchanged text is not embedded twice | vectors are keyed by a hash of the model setup and the exact text |
 

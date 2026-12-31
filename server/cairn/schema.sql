@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS kg.edge (
     CHECK (src <> dst), CHECK (valid_to IS NULL OR valid_from IS NULL OR valid_to > valid_from)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS edge_current ON kg.edge (src, rel, dst) WHERE closed_by IS NULL;
+-- Who made the link: 'manual' (a person or agent, through link) or a server rule such as 'rule:idlink' (linking.py), which may
+-- re-derive it when the fact's text changes. Never set by an operation.
+ALTER TABLE kg.edge ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'manual';
 CREATE INDEX IF NOT EXISTS edge_time ON kg.edge (valid_to) WHERE closed_by IS NULL AND (waiting OR valid_to IS NOT NULL);
 CREATE INDEX IF NOT EXISTS edge_out ON kg.edge (src, rel, dst);
 CREATE INDEX IF NOT EXISTS edge_in  ON kg.edge (dst, rel, src);
@@ -273,3 +276,90 @@ CREATE OR REPLACE VIEW mon.metric AS
   SELECT name, n, at FROM kg.metric UNION ALL SELECT 'count.' || name, n, now() FROM kg.counter
   UNION ALL SELECT 'head', event_id, now() FROM kg.head
   UNION ALL SELECT 'passages_waiting_for_index', count(*), now() FROM kg.passage WHERE input_hash IS NULL;
+
+-- ---------- usage: what reads returned (telemetry for evaluation and later offline learning) ----------
+-- Kept apart from knowledge (kg) and from monitoring (mon, which the monitor role reads; it gets no grant here). Never an input to a
+-- commit. No fact text and no question text: facts are referenced by revision and fact node. Rows expire after CAIRN_USAGE_RETENTION_DAYS.
+-- observation_source: who produced it. Only 'agent' and 'human' count as genuine; NULL is unclassified. A label, not a proof.
+CREATE SCHEMA IF NOT EXISTS usage;
+CREATE TABLE IF NOT EXISTS usage.retrieval (
+    id              uuid PRIMARY KEY,
+    at              timestamptz NOT NULL,                -- when the read started, taken by the caller, not insertion time
+    user_name       text NOT NULL,
+    tool            text NOT NULL,
+    query_id        uuid,                                -- find_facts paging: the first page's id, verified to be the same user's
+    historical      boolean NOT NULL,                    -- valid_at, include_history, message-id search, or a non-current row returned
+    intent          text,
+    scope_requested text[],
+    scope_routed    text,                                -- search: entity named in the question, a preference only
+    scope_resolved  text[],                              -- entities represented in the reply
+    config_version  text NOT NULL,
+    embed_config    text,
+    vectors_used    boolean,
+    weights_version text,
+    as_of_event     bigint,                              -- the knowledge snapshot read, when the tool knows it
+    budget          int,
+    reply_chars     int,
+    latency_ms      int NOT NULL,
+    ok              boolean NOT NULL,
+    error           text,
+    observation_source text CHECK (observation_source IN ('agent', 'human', 'generated_test', 'synthetic_benchmark'))
+);
+CREATE INDEX IF NOT EXISTS retrieval_at ON usage.retrieval (at);
+CREATE TABLE IF NOT EXISTS usage.retrieval_fact (    -- one row per revision returned; a historical search can return two revisions of a fact
+    retrieval_id uuid NOT NULL REFERENCES usage.retrieval(id) ON DELETE CASCADE,
+    rev_id       bigint NOT NULL,
+    fact_id      bigint,                                 -- kg.node of entity/key
+    rank         int NOT NULL,
+    current      boolean,                                -- current, valid and unretracted when read; NULL if unknown
+    mandatory    boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (retrieval_id, rev_id)
+);
+CREATE TABLE IF NOT EXISTS usage.retrieval_task (    -- "this read preceded this task" (commit_task retrieval_ids); never "was needed"
+    retrieval_id uuid NOT NULL REFERENCES usage.retrieval(id) ON DELETE CASCADE,
+    event_id     bigint NOT NULL,
+    at           timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (retrieval_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS usage.retrieval_feedback (  -- explicit feedback only; returned but unused is never recorded as negative
+    retrieval_id uuid NOT NULL REFERENCES usage.retrieval(id) ON DELETE CASCADE,
+    rev_id       bigint,
+    fact_id      bigint,
+    kind         text NOT NULL CHECK (kind IN ('needed', 'fetched_after', 'corrected_needed', 'corrected_irrelevant')),
+    user_name    text NOT NULL,
+    via          text NOT NULL CHECK (via IN ('tool', 'review')),  -- tool: what an agent (or its key) reported; review: a person's correction
+    event_id     bigint,                                 -- the task that reported it (commit_task cited)
+    at           timestamptz NOT NULL DEFAULT now(),
+    later_rev_id bigint,                                 -- fetched_after: the revision the later read returned (rev_id: the one left out)
+    observation_source text CHECK (observation_source IN ('agent', 'human', 'generated_test', 'synthetic_benchmark'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS retrieval_feedback_once ON usage.retrieval_feedback (retrieval_id, rev_id, kind, via, coalesce(event_id, -1));
+-- Candidates a brief left out (optional, or finished and only counted): internal only, never returned to agents. Kept apart from
+-- retrieval_fact so showings and needed-from-citation stay about what was returned.
+CREATE TABLE IF NOT EXISTS usage.retrieval_omitted (
+    retrieval_id uuid NOT NULL REFERENCES usage.retrieval(id) ON DELETE CASCADE,
+    fact_id      bigint NOT NULL,                        -- kg.node of the fact
+    rev_id       bigint NOT NULL,                        -- the revision it had in the read's snapshot
+    PRIMARY KEY (retrieval_id, fact_id)
+);
+-- Learned weights (learn.py): computed offline from the tables above, published as numbered versions, used only through the one-row
+-- pointer below. Nothing sets the pointer automatically: activation is a person's decision (cairn-admin learn activate).
+-- Versions are never changed or deleted, so a rollback is one pointer change. A version from synthetic observations can never be active.
+CREATE TABLE IF NOT EXISTS usage.weights (
+    version    int PRIMARY KEY CHECK (version > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    created_by text NOT NULL,
+    synthetic  boolean NOT NULL,                         -- computed from test or benchmark observations: kept, never activated
+    params     jsonb NOT NULL,                           -- prior, cap, window, the observations' time range
+    counts     jsonb NOT NULL,                           -- [[type, topic, intent, n, u, nI, uI], ...]
+    weights    jsonb NOT NULL,                           -- [[type, topic, intent, [num, den]], ...]
+    provenance jsonb,                                    -- what it was computed from (learn.provenance)
+    benchmark_ref text                                   -- the benchmark result a person reviewed before activating it
+);
+CREATE TABLE IF NOT EXISTS usage.weights_active (
+    one        boolean PRIMARY KEY DEFAULT true CHECK (one),
+    version    int REFERENCES usage.weights(version),   -- NULL: learning off (L = 0)
+    revision   bigint NOT NULL DEFAULT 0,                -- compare-and-set: every change names the revision it saw
+    changed_at timestamptz, changed_by text
+);
+INSERT INTO usage.weights_active (one) VALUES (true) ON CONFLICT DO NOTHING;

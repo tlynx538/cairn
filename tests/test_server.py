@@ -79,7 +79,8 @@ def test_the_whole_path(api):
     b = api(alice, "record", entity=P, key="deadline", value="15 March", expected_head=a["id"]); assert b["supersedes_id"] == a["id"]
     assert "conflict" in api(alice, "record", entity=P, key="deadline", value="stale", expected_head=a["id"])
     assert "scope" in api(viewer, "record", entity=P, key="x", value="y", expected_head=None)
-    st = api(viewer, "get_state", entity=P); assert [(f["value"], f["recorded_by"]) for f in st] == [("15 March", "alice")]  # the author comes from the key
+    st = api(viewer, "get_state", entity=P, view="full"); assert [(f["value"], f["recorded_by"]) for f in st] == [("15 March", "alice")]  # the author comes from the key
+    lean = api(viewer, "get_state", entity=P); assert [f["value"] for f in lean["facts"]] == ["15 March"] and "recorded_by" not in lean["facts"][0]
     assert [h["value"] for h in api(viewer, "history", entity=P, key="deadline")] == ["15 March", "1 March"]
 
     ops = [{"op": "assert", "entity": P, "key": "ask.access", "type": "action", "topic": "access", "waiting_on": "them", "value": "Grant access to the staging server"},

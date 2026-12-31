@@ -7,6 +7,10 @@
   reindex [--activate]             build the index for the running embedding service, then switch to it
   activate <config_id>             switch to another complete index
   import-file <path> [--entity E] [--kind doc]   store a text or Markdown file as a document
+  idlink [--entity E] [--apply] [--undo]          derive identifier links for current facts (counts only without --apply)
+  learn counts [--since D --until D]              what learned weights would be computed from
+  learn publish --since D --until D --version N --by U [--benchmark REF]   store a new weights version (never activates it)
+  learn activate --version N (0 = off) --expected R --by U --reviewed-provenance   a person's decision; learning is off until then
 """
 import argparse
 import json
@@ -41,7 +45,13 @@ def main():
     sp.add_parser("reindex").add_argument("--activate", action="store_true")
     sp.add_parser("activate").add_argument("config_id")
     f = sp.add_parser("import-file"); f.add_argument("path"); f.add_argument("--entity"); f.add_argument("--kind", default="doc")
+    il = sp.add_parser("idlink"); il.add_argument("--entity"); il.add_argument("--apply", action="store_true"); il.add_argument("--undo", action="store_true")
+    lr = sp.add_parser("learn"); lr.add_argument("action", choices=["counts", "publish", "activate"]); lr.add_argument("--since"); lr.add_argument("--until")
+    lr.add_argument("--version", type=int, help="publish: the new number; activate: the version, 0 = off"); lr.add_argument("--expected", type=int)
+    lr.add_argument("--by"); lr.add_argument("--benchmark", help="publish: reference to the benchmark result reviewed for this version")
+    lr.add_argument("--reviewed-provenance", action="store_true", help="activate: a person reviewed the observation sources and benchmark")
     a = ap.parse_args()
+    out = lambda o: print(json.dumps(o, indent=1, default=str))
     if a.cmd == "migrate":
         db.migrate(); print("ok")
     elif a.cmd == "create-key":
@@ -68,6 +78,23 @@ def main():
         with open(a.path, encoding="utf-8", errors="replace") as fh:
             r = db.add_document(os.path.basename(a.path), fh.read(), "import", a.entity, a.kind, [{"kind": "file", "ref": os.path.basename(a.path)}])
         print(f"stored {r['ref']} ({r['chunks']} passages)")
+    elif a.cmd == "idlink":  # rehearse on a restored copy first
+        from . import graph
+        out(graph.relink_all(a.entity, a.undo, a.apply))
+    elif a.cmd == "learn":  # offline; publish never activates; activate is a person's decision (never synthetic versions)
+        from . import learn
+        if a.action == "counts":
+            out({"counts": learn.counts(a.since, a.until), "provenance": learn.provenance(a.since, a.until)})
+        elif a.action == "publish":
+            cs, prov = learn.counts(a.since, a.until), learn.provenance(a.since, a.until)
+            out({"version": learn.publish(cs, a.by, False, {"since": a.since, "until": a.until, "genuine_only": True}, a.version, prov, a.benchmark),
+                 "provenance": prov})
+        else:
+            if a.version:
+                with db.connect() as c:
+                    v = c.execute("SELECT synthetic, provenance, benchmark_ref FROM usage.weights WHERE version=%s", (a.version,)).fetchone()
+                out({"review": v})  # what the person approving must have reviewed
+            out({"revision": learn.activate(None if a.version == 0 else a.version, a.expected, a.by, a.reviewed_provenance)})
 
 
 if __name__ == "__main__":

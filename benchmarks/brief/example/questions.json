@@ -1,0 +1,12 @@
+{
+  "questions": [
+    {"id": "q1", "set": "dev", "question": "Can we launch Atlas now?", "intent": "answer", "scope": ["project:atlas"],
+     "expected": ["project:atlas/hold.launch"], "mandatory": ["project:atlas/hold.launch", "project:atlas/ask.access"]},
+    {"id": "q2", "set": "dev", "question": "Which database did we choose?", "intent": "answer", "scope": ["project:atlas"],
+     "expected": ["project:atlas/decision.db"], "mandatory": ["project:atlas/hold.launch", "project:atlas/ask.access"]},
+    {"id": "q3", "set": "heldout", "question": "What happened with INC-4412?", "intent": "answer", "scope": ["project:atlas"],
+     "expected": ["project:atlas/incident.note"], "mandatory": ["project:atlas/hold.launch", "project:atlas/ask.access"]},
+    {"id": "q4", "set": "heldout", "question": "How much money was approved?", "intent": "answer", "scope": ["project:atlas"],
+     "expected": ["project:atlas/budget"], "mandatory": ["project:atlas/hold.launch", "project:atlas/ask.access"]}
+  ]
+}

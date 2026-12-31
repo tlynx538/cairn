@@ -97,9 +97,9 @@ def metrics(values: dict) -> None:
 
 
 # ---------- the simple interface: one fact, episode or document at a time ----------
-def get_state(entity: str) -> list[dict]:
+def get_state(entity: str, strict: bool = False) -> list[dict]:
     from . import retrieval
-    return retrieval.get_state(entity)
+    return retrieval.get_state(entity, strict)
 
 
 def history(entity: str, key: str, limit: int = 20) -> list[dict]:
@@ -126,7 +126,8 @@ def record(entity: str, key: str, value: str, user: str, expected_head: int | No
 
 
 def list_entities(prefix: str = "") -> list[dict]:
-    with connect() as c:
+    from . import graph
+    with graph.read_tx() as c:  # counts of current facts at one settled moment
         return c.execute("""SELECT f.entity, count(*) AS keys, max(r.recorded_at) AS last_update FROM kg.current f JOIN facts r ON r.id=f.rev_id
                             WHERE starts_with(f.entity, %s) GROUP BY f.entity ORDER BY last_update DESC""", (prefix,)).fetchall()
 
